@@ -57,26 +57,3 @@ Results-driven professional with 8+ years of experience spanning retail logistic
 ## Languages
 
 German (Fluent) | English (Native) | Turkish (Conversational)
-
----
-<!-- TAILORING GUIDE — used by the AI agents, do not delete this section -->
-
-## TAILORING GUIDE
-
-### Profile 1 — Logistics / BI
-Headline: Retail Logistics & BI Professional
-Summary angle: Emphasise security compliance, risk management, ISO 9001, UN GDP.
-Bullet priorities: Lead with QMS, FMEA, ISO 9001 audit, BI, WMS achievements.
-Skills order: Governance & Compliance first, then Engineering.
-
-### Profile 2 — Demand Planner / Agile
-Headline: Demand Planner | Agile Product Development
-Summary angle: Emphasise product delivery, backlog ownership, agile/Lean delivery.
-Bullet priorities: Lead with roadmap ownership, backlog, Lean PI planning, sprint metrics.
-Skills order: Agile & Product first, then Engineering, then Governance.
-
-### Profile 3 — Requirements / Business Analyst
-Headline: Operations Analyst | Business Analyst
-Summary angle: Emphasise requirements traceability, systems engineering, ALM tooling.
-Bullet priorities: Lead with SAP, Lean, traceability, FMEA.
-Skills order: Engineering & ALM first, then Governance, then Agile.
