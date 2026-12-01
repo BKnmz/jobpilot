@@ -7,7 +7,7 @@ CV_DE = """# Jane (JJ) Doe
 
 München | jane@example.com | linkedin.com/in/janedoe
 
-## Demand Planner | Agile Entwicklung
+## Demand Planner | Supply Chain
 
 ## Berufsprofil
 
@@ -17,8 +17,8 @@ Erfahrene Demand Plannerin.
 
 **Acme GmbH** · München
 *Demand Planner* · Jan 2021 – heute
-- **Roadmap** für drei Teams verantwortet
-- Backlog priorisiert
+- **Absatzprognose** für drei Märkte verantwortet
+- Bestände optimiert
 
 ## Sprachen
 
@@ -31,7 +31,7 @@ München, November 2026
 def test_parse_handles_heading_style_header():
     data = generator._parse(CV_DE)
     assert data["name"] == "Jane Doe"
-    assert data["headline"] == "Demand Planner | Agile Entwicklung"
+    assert data["headline"] == "Demand Planner | Supply Chain"
     assert [s["title"] for s in data["sections"]] == ["Berufsprofil", "Berufserfahrung", "Sprachen"]
 
 
@@ -48,7 +48,7 @@ def test_render_writes_clean_docx(tmp_path):
     text = "\n".join(p.text for p in Document(out).paragraphs)
     assert "Jane Doe" in text and "#" not in text and "**" not in text
     assert "Acme GmbH | München" in text
-    assert "- Roadmap für drei Teams verantwortet" in text
+    assert "- Absatzprognose für drei Märkte verantwortet" in text
     assert text.strip().endswith("München, November 2026")
 
 
@@ -61,10 +61,10 @@ def test_languages_cover_three_locales():
 
 
 def test_scoring_run_end_to_end(fake_llm, master_cv, capsys):
-    db.insert_job("Demand Planner", "Müller's AG", "Köln", "Kanban, Roadmap", "https://example.com/a")
+    db.insert_job("Demand Planner", "Müller's AG", "Köln", "Forecasting, SAP", "https://example.com/a")
     db.insert_job("Analyst", "Beta", "Leipzig", "SQL", "https://example.com/b")
     fake_llm.answers += [
-        '{"score": 9, "reason": "It\'s a fit", "role_profile": 2, "matched": ["Kanban"], "missing": []}',
+        '{"score": 9, "reason": "It\'s a fit", "role_profile": 2, "matched": ["Forecasting"], "missing": []}',
         "this is not json",
     ]
     scored, errors = score.score_new_jobs(limit=10)
@@ -84,7 +84,7 @@ def test_base_cv_build_and_tailor(fake_llm, master_cv, profiles):
     assert rec["cv_path"] == f"cv_outputs/base/profile_{pid}_supply_chain_analyst_tr.docx"
     assert paths.resolve(rec["cv_path"]).exists()
 
-    db.insert_job("Planner / Şef", "Örnek A.Ş.", "İstanbul", "JD", "https://example.com/c",
+    db.insert_job("Planlamacı / Şef", "Örnek A.Ş.", "İstanbul", "JD", "https://example.com/c",
                   role_profile=pid, language="tr")
     job = db.get_jobs_by_status("new")[0]
     fake_llm.answers.append("Alex Demo\nMunich | alex@example.com\nDemand Planner\n\n## Profesyonel Özet\n\nUyarlanmış.\n")

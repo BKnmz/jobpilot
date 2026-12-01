@@ -42,12 +42,12 @@ def test_jobs_scoring_and_keywords_roundtrip():
     job = db.get_jobs_by_status("new")[0]
     assert job["company"] == "O'Reilly & Sons"
 
-    db.save_score(job["id"], 8, "It's a strong match", 2, ["SQL", "Kanban"], ["Müşteri yönetimi"])
+    db.save_score(job["id"], 8, "It's a strong match", 2, ["SQL", "Forecasting"], ["Müşteri yönetimi"])
     scored = db.get_job(job["id"])
     assert scored["status"] == "scored"
     assert scored["notes"] == "It's a strong match"          # apostrophe stored once, not doubled
     assert scored["role_profile"] == 2
-    assert db.job_keywords(scored) == (["SQL", "Kanban"], ["Müşteri yönetimi"])
+    assert db.job_keywords(scored) == (["SQL", "Forecasting"], ["Müşteri yönetimi"])
     assert db.count_by_status() == {"scored": 1}
 
 
@@ -62,13 +62,13 @@ def test_certificates_filtered_by_profile_tags():
     with db._connect() as conn:
         conn.executemany(
             "INSERT INTO certificates (filename, cert_name, issuer, year, tags) VALUES (?,?,?,?,?)",
-            [("a.pdf", "Security Cert", "IHK", 2023, "logistics,bi"),
-             ("b.pdf", "Kanban Cert", "Kanban University", 2022, "product,agile"),
+            [("a.pdf", "Logistics Cert", "IHK", 2023, "logistics,trade"),
+             ("b.pdf", "Planning Cert", "APICS", 2022, "planning,data"),
              ("c.pdf", "Old Cert", None, None, "logistics")])
-    pid = db.save_role_profile(name="Security Analyst", cert_tags="logistics, bi")
+    pid = db.save_role_profile(name="Logistics Analyst", cert_tags="logistics, trade")
     names = [c["cert_name"] for c in db.get_certs_for_role(pid)]
-    assert "Security Cert" in names and "Kanban Cert" not in names
-    assert db.cert_lines(pid)[0] == "Security Cert — IHK (2023)"
+    assert "Logistics Cert" in names and "Planning Cert" not in names
+    assert db.cert_lines(pid)[0] == "Logistics Cert — IHK (2023)"
 
 
 def test_contact_details_and_languages():

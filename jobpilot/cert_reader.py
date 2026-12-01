@@ -55,16 +55,13 @@ def tags_for_category(category: str) -> str:
 
 # Known issuers — matched by substring in PDF text (order matters: more specific first)
 KNOWN_ISSUERS = [
-    "Coursera",
     "TÜV Nord", "TUV Nord", "TÜV",
-    "IHK", "IHK", "IHK",
     "IBM",
     "Google",
     "Coursera",
     "LinkedIn Learning",
     "Microsoft",
     "AWS", "Amazon Web Services",
-    "Lean", "Lean Institute",
     "Kanban University",
     "PMI",
     "ISACA",
