@@ -1,4 +1,6 @@
 """Scrape tab: open the browser with your searches, then read the open tabs."""
+import re
+
 import streamlit as st
 
 from ..common import heading, run_module, start_module
@@ -47,5 +49,18 @@ def render() -> None:
     log = st.session_state.get("scrape_log")
     if log:
         st.code(log)
-        if "new jobs added" in log:
+        if "LinkedIn is asking for a login or security check" in log:
+            st.warning(
+                "LinkedIn asked for a login or security check, so the scrape was stopped on purpose. "
+                "Open the LinkedIn tab in Edge, solve it yourself, then scrape again later."
+            )
+        elif re.search(r"\b0 new jobs added", log):
+            st.warning(
+                "No new jobs were added. Check:\n\n"
+                "- the LinkedIn/Stepstone tab shows a search with results (scroll the list once by hand)\n"
+                "- the tab is not on a login or security page\n"
+                "- the jobs are not already in your list (change the search or filters)\n"
+                "- click **Diagnose** to see what the scraper finds on each tab"
+            )
+        elif "new jobs added" in log:
             st.success("Done. Go to the Review tab to score and approve jobs.")

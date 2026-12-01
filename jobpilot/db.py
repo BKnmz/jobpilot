@@ -343,43 +343,30 @@ def _seed_role_profiles(conn) -> None:
     """Fill an empty role_profiles table, but only from what the user defined themselves.
 
     JobPilot ships no predefined role profiles: each user creates their own, by hand or
-    with "Suggest role profiles from my CV" in Settings. Sources, in order:
-    1. HOME/profiles.seed.json (a private file the user may keep in their data folder);
-    2. profile names an older JobPilot version stored in settings (profile_1_name ...).
+    with "Suggest role profiles from my CV" in Settings. The only other source is
+    HOME/profiles.seed.json, a private file the user may keep in their data folder.
+    Profile names older versions kept in settings (profile_1_name ...) are ignored:
+    they were often test placeholders.
     """
     if conn.execute("SELECT COUNT(*) FROM role_profiles").fetchone()[0]:
         return
-
-    def _legacy(key: str) -> str:
-        row = conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
-        return (row["value"] or "").strip() if row else ""
-
-    items: list[dict] = []
-    if paths.ROLE_PROFILE_SEED.exists():
-        try:
-            loaded = json.loads(paths.ROLE_PROFILE_SEED.read_text(encoding="utf-8"))
-            items = [i for i in loaded if isinstance(i, dict)] if isinstance(loaded, list) else []
-        except (OSError, ValueError):
-            items = []
-    else:
-        for pid in (1, 2, 3):
-            name = _legacy(f"profile_{pid}_name")
-            if name and not re.fullmatch(r"profile\s*\d+", name, re.IGNORECASE):
-                items.append({"id": pid, "name": name})
+    if not paths.ROLE_PROFILE_SEED.exists():
+        return
+    try:
+        loaded = json.loads(paths.ROLE_PROFILE_SEED.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    items = [i for i in loaded if isinstance(i, dict) and i.get("name")] if isinstance(loaded, list) else []
 
     for pos, item in enumerate(items, start=1):
         pid = int(item.get("id") or pos)
-        # Older versions stored names and CV paths for profiles 1-3 in settings.
-        legacy_name = _legacy(f"profile_{pid}_name")
-        if re.fullmatch(r"profile\s*\d+", legacy_name, re.IGNORECASE):
-            legacy_name = ""        # a placeholder, not a name the user chose
-        name = legacy_name or item.get("name") or f"Profile {pid}"
-        cv_path = _legacy(f"profile_{pid}_cv_path") or item.get("cv_path", "")
+        name = item["name"]
         conn.execute(
             "INSERT INTO role_profiles (id, name, slug, keywords, headline, focus, cert_tags, cv_path) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (pid, name, item.get("slug") or slugify(name), item.get("keywords", ""),
-             item.get("headline", ""), item.get("focus", ""), item.get("cert_tags", ""), cv_path),
+             item.get("headline", ""), item.get("focus", ""), item.get("cert_tags", ""),
+             item.get("cv_path", "")),
         )
 
 

@@ -19,14 +19,12 @@ def test_user_seed_file_wins_over_examples():
     assert [p["name"] for p in db.get_role_profiles()] == ["Nurse"]
 
 
-def test_legacy_profile_names_survive_migration():
+def test_legacy_profile_names_are_ignored():
     with db._connect() as conn:
         conn.execute("DELETE FROM role_profiles")
-    db.set_setting("profile_1_name", "Profile 1")          # placeholder, ignored
-    db.set_setting("profile_2_name", "Product Lead")
+    db.set_setting("profile_3_name", "Path3")               # leftover from an old test install
     db.init_db()
-    assert db.get_profile_name(2) == "Product Lead"
-    assert [p["id"] for p in db.get_role_profiles()] == [2]
+    assert db.get_role_profiles() == []
 
 
 def test_role_profile_crud():

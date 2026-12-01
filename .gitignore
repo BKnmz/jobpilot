@@ -51,3 +51,6 @@ instructions_writing_prj.md
 
 # E2E failure screenshots
 tests/e2e/artifacts/
+
+# Database backups
+jobs*.db

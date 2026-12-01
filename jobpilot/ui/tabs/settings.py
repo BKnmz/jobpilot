@@ -152,8 +152,8 @@ def _profile_form(profile: dict | None) -> None:
                 st.rerun()
 
 
-def _suggest_section(expanded: bool) -> None:
-    with st.expander("✨ Suggest role profiles from my CV", expanded=expanded):
+def _suggest_section() -> None:
+    with st.container(border=True):
         st.caption("JobPilot reads your master CV and proposes up to 3 kinds of job you can apply "
                    "for. You review and edit them; nothing is saved until you click Save.")
         cv_path = db.get_cv_path()
@@ -214,7 +214,7 @@ def _profiles_section() -> None:
     if not profiles:
         st.info("No role profiles yet. Let JobPilot suggest them from your master CV, "
                 "or add one by hand.")
-    _suggest_section(expanded=not profiles)
+    _suggest_section()
     for profile in profiles:
         with st.expander(profile["name"]):
             _profile_form(profile)

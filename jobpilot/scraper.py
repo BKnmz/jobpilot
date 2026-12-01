@@ -29,6 +29,7 @@ from playwright.sync_api import sync_playwright
 
 from urllib.parse import urlparse
 
+from . import linkedin as li
 from . import paths
 from .db import init_db, insert_job, get_active_searches, get_unopened_searches, mark_searches_opened, _connect
 
@@ -78,6 +79,11 @@ FALLBACK_URLS = [
 def _match_search(tab_url: str, searches: list) -> dict | None:
     """Find the best matching search record for a tab URL by domain + path prefix."""
     tab = urlparse(tab_url)
+    # Pass 0: same LinkedIn search (keywords, location, filters), whatever the layout or page
+    if li.is_search_tab_url(tab_url):
+        for s in searches:
+            if li.is_search_tab_url(s["search_url"]) and li.search_key(s["search_url"]) == li.search_key(tab_url):
+                return s
     # Pass 1: exact path-prefix match
     for s in searches:
         s_parsed = urlparse(s["search_url"])
@@ -255,14 +261,14 @@ def scrape_open_tabs() -> tuple[int, int]:
             print("No browser context found.")
             return 0, 0
 
-        all_pages = []
-        for ctx in contexts:
-            all_pages.extend(ctx.pages)
+        # Read every tab's URL once and pick tabs by URL; tab order does not matter
+        tabs = [(p, p.url) for ctx in contexts for p in ctx.pages if not p.is_closed()]
+        print(f"Found {len(tabs)} open tab(s).")
 
-        print(f"Found {len(all_pages)} open tab(s).")
+        seen_searches: set[str] = set()
+        linkedin_blocked = False
 
-        for page in all_pages:
-            url = page.url
+        for page, url in tabs:
             print(f"\nTab: {url[:80]}")
 
             # Find the matching search config for this tab
@@ -272,11 +278,22 @@ def scrape_open_tabs() -> tuple[int, int]:
             if search:
                 print(f"  -> Matched search: {search['label']} (profile={role_profile}, lang={language})")
 
-            if ("linkedin.com/jobs/" in url
-                    and "/view/" not in url
-                    and "/collections/" not in url
-                    and "linkedin.com" in url):
-                a, s = _scrape_linkedin_tab(page, role_profile=role_profile, language=language)
+            if li.is_search_tab_url(url):
+                key = li.search_key(url)
+                if key in seen_searches:
+                    print("  Same search as another open tab — skipping the duplicate.")
+                    continue
+                seen_searches.add(key)
+                if linkedin_blocked:
+                    print("  Skipping: LinkedIn asked for a login or security check earlier in this run.")
+                    continue
+                try:
+                    a, s = _scrape_linkedin_tab(page, role_profile=role_profile, language=language)
+                except li.LinkedInBlocked as e:
+                    linkedin_blocked = True
+                    print(f"  Stopped: {e}")
+                    print(li.BLOCK_MESSAGE)
+                    continue
                 total_added += a
                 total_skipped += s
 
@@ -294,227 +311,383 @@ def scrape_open_tabs() -> tuple[int, int]:
 # ---------------------------------------------------------------------------
 # LinkedIn tab scraper
 # ---------------------------------------------------------------------------
+# Selectors and JS readers live in linkedin.py (new AI search layout first, old layout as fallback).
 
-# All known LinkedIn job card selectors (newest first)
-_LI_CARD_SELECTORS = [
-    "li[data-occludable-job-id]",
-    "li.jobs-search-results__list-item",
-    "li[class*='jobs-search-results__list-item']",
-    "div[data-view-name='job-card']",
-    "div.job-card-container",
-    "[data-job-id]",
-]
+def _settle(page, pause: float = 2.0) -> None:
+    """Wait for the page to finish loading (LinkedIn redirects and renders late)."""
+    try:
+        page.wait_for_load_state("domcontentloaded", timeout=15_000)
+    except Exception:
+        pass
+    try:
+        page.wait_for_load_state("networkidle", timeout=10_000)
+    except Exception:
+        pass
+    time.sleep(pause)
 
-_LI_TITLE_SELECTORS = (
-    "a[data-control-name='jobcard_title'], "
-    ".job-card-list__title--link, "
-    ".job-card-list__title, "
-    "a.job-card-container__link, "
-    "strong.job-card-search__title"
-)
 
-_LI_COMPANY_SELECTORS = (
-    ".job-card-container__primary-description, "
-    ".job-card-container__company-name, "
-    "span[class*='company']"
-)
+def _retry_once(page, fn):
+    """Run fn(). If LinkedIn redirected the tab meanwhile ("Execution context was destroyed",
+    /jobs/search/ -> /jobs/search-results/), let the page settle and run it once more."""
+    try:
+        return fn()
+    except li.LinkedInBlocked:
+        raise
+    except Exception as e:
+        msg = str(e).lower()
+        if "context was destroyed" in msg or "navigat" in msg:
+            _settle(page)
+            return fn()
+        raise
 
-_LI_LOCATION_SELECTORS = (
-    "li.job-card-container__metadata-item, "
-    ".job-card-container__metadata-item, "
-    "li[class*='metadata']"
-)
 
-_LI_JD_SELECTORS = (
-    "#job-details, "
-    ".jobs-description-content__text, "
-    ".jobs-box__html-content, "
-    ".jobs-description__content, "
-    ".job-view-layout, "
-    "div[class*='jobs-description']"
-)
+def _goto_checked(page, guard, url: str) -> None:
+    """Navigate the tab, then look for 429/999 and login/checkpoint pages."""
+    resp = _retry_once(page, lambda: page.goto(url, wait_until="domcontentloaded", timeout=25_000))
+    if resp is not None and li.is_blocking_status(resp.status):
+        raise li.LinkedInBlocked(f"HTTP {resp.status} from linkedin.com")
+    _settle(page, 1.5)
+    guard.check()
+
+
+def _viewport_size(page) -> tuple[int, int]:
+    try:
+        w, h = page.evaluate("() => [innerWidth, innerHeight]")
+        return int(w), int(h)
+    except Exception:
+        return 1280, 800
+
+
+def _list_center(page) -> tuple[float, float]:
+    """A point over the scrollable results list (the wheel only scrolls what is under the mouse)."""
+    try:
+        box = page.locator(li.LIST_SELECTOR).first.bounding_box(timeout=2_000)
+        if box:
+            return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    except Exception:
+        pass
+    w, h = _viewport_size(page)
+    return max(200, w // 4), h // 2
+
+
+def _collect_card_ids(page, max_rounds: int = 8) -> list[str]:
+    """Wheel-scroll the results list and collect the job ids of all cards (about 25 per page)."""
+    ids: list[str] = []
+    page.mouse.move(*_list_center(page))
+    stable = 0
+    for i in range(max_rounds):
+        before = len(ids)
+        for jid in page.evaluate(li.JS_CARD_IDS, li.CARD_ID_PREFIX):
+            if jid not in ids:
+                ids.append(jid)
+        print(f"  Scroll {i+1}: {len(ids)} job ID(s)")
+        stable = stable + 1 if len(ids) == before else 0
+        if (ids and stable >= 2) or (not ids and i >= 2):
+            break
+        for _ in range(3):
+            page.mouse.wheel(0, 500)
+            time.sleep(0.3)
+        time.sleep(1.5)
+    return ids
+
+
+def _read_card(page, job_id: str) -> dict | None:
+    """Click the card of job_id and read the right-hand pane; None if the pane does not show it."""
+    card = page.locator(li.card_selector(job_id)).first
+    card.scroll_into_view_if_needed(timeout=5_000)
+    card.click(timeout=5_000)
+    deadline = time.time() + 8
+    while time.time() < deadline:
+        time.sleep(0.6)
+        data = li.read_detail_pane(page)
+        if data and data["job_id"] == job_id and data["title"] and data["description"]:
+            return data
+    return None
+
+
+def _scrape_new_layout(page, guard, search_url, role_profile, language) -> tuple[int, int, int]:
+    """Strategy C: AI search layout. Cards carry the job id in componentkey; click each card and
+    read the pane, fall back to /jobs/view/<id>/. Returns (added, skipped, found)."""
+    print("  Strategy C: new search layout (job ids from card componentkey)")
+    added = skipped = 0
+    seen: set[str] = set()
+    failures = 0
+    base_start = li.get_start(search_url)
+    left_search = False
+
+    for n in range(li.MAX_RESULT_PAGES):
+        if n:
+            time.sleep(li.pause())
+            _goto_checked(page, guard, li.with_start(search_url, base_start + n * li.PAGE_SIZE))
+            left_search = True
+        ids = _retry_once(page, lambda: _collect_card_ids(page))
+        guard.check()
+        new_ids = [j for j in ids if j not in seen]
+        seen.update(ids)
+        print(f"  Page {n+1}: {len(ids)} cards")
+        if not ids:
+            break
+
+        fallback: list[str] = []
+        for k, jid in enumerate(new_ids):
+            if _already_exists(li.view_url(jid)):
+                skipped += 1
+                continue
+            if added + len(fallback) >= li.MAX_NEW_JOBS:
+                print(f"  Reached the limit of {li.MAX_NEW_JOBS} new jobs per run.")
+                break
+            data = None
+            try:
+                data = _read_card(page, jid)
+            except Exception as e:
+                print(f"  Warning: card {jid} — {str(e).splitlines()[0]}")
+            if data:
+                insert_job(data["title"], data["company"], data["location"], data["description"],
+                           li.view_url(jid), role_profile=role_profile, language=language)
+                added += 1
+                failures = 0
+                print(f"  + {data['title']} @ {data['company']}")
+            else:
+                fallback.append(jid)
+            guard.check(deep=(k % 5 == 4))
+            time.sleep(li.pause())
+
+        for jid in fallback:
+            if failures >= li.MAX_FAILURES_IN_ROW:
+                break
+            left_search = True
+            try:
+                _goto_checked(page, guard, li.view_url(jid))
+                data = li.read_view_page(page)
+            except li.LinkedInBlocked:
+                raise
+            except Exception as e:
+                print(f"  Warning: {jid} — {str(e).splitlines()[0]}")
+                data = None
+            if data and data["title"]:
+                insert_job(data["title"], data["company"], data["location"], data["description"],
+                           li.view_url(jid), role_profile=role_profile, language=language)
+                added += 1
+                failures = 0
+                print(f"  + {data['title']} @ {data['company']}")
+            else:
+                failures += 1
+            time.sleep(li.pause())
+
+        if failures >= li.MAX_FAILURES_IN_ROW:
+            print(f"  Stopping this tab: {li.MAX_FAILURES_IN_ROW} jobs in a row could not be read.")
+            break
+        if added >= li.MAX_NEW_JOBS:
+            break
+
+    if left_search:
+        try:
+            page.goto(search_url, wait_until="domcontentloaded", timeout=15_000)
+        except Exception:
+            pass
+    return added, skipped, len(seen)
+
+
+def _scrape_legacy_cards(page, cards, role_profile, language) -> tuple[int, int, int]:
+    """Strategy A: old layout, cards in DOM. Click each to load the detail panel, read the JD in place."""
+    added = skipped = 0
+    # Scroll to load more cards first
+    _scroll_linkedin_panel(page, max_rounds=15, pause=1.2)
+    # Re-query after scrolling
+    for sel in li.LEGACY_CARD_SELECTORS:
+        more = page.query_selector_all(sel)
+        if more:
+            cards = more
+            break
+    print(f"  After scroll: {len(cards)} cards")
+
+    for card in cards:
+        try:
+            # Extract job ID → build canonical /jobs/view/ URL
+            job_id = (
+                card.get_attribute("data-occludable-job-id")
+                or card.get_attribute("data-job-id")
+                or ""
+            )
+            if job_id:
+                job_url = li.view_url(job_id)
+            else:
+                link_el = card.query_selector("a[href*='/jobs/view/']")
+                if not link_el:
+                    skipped += 1
+                    continue
+                job_url = link_el.get_attribute("href").split("?")[0]
+
+            if _already_exists(job_url):
+                skipped += 1
+                continue
+
+            # Click card → wait for right panel to load
+            card.scroll_into_view_if_needed()
+            card.click()
+            time.sleep(2.0)
+
+            # Read all fields from the right detail panel (works regardless of obfuscated card CSS)
+            title = ""
+            for sel in li.LEGACY_TITLE_SELECTORS:
+                el = page.query_selector(sel)
+                if el:
+                    t = el.inner_text().strip().splitlines()[0]
+                    if t:
+                        title = t
+                        break
+            if not title:
+                skipped += 1
+                continue
+
+            company = ""
+            for sel in li.LEGACY_COMPANY_SELECTORS:
+                el = page.query_selector(sel)
+                if el:
+                    company = el.inner_text().strip().splitlines()[0]
+                    break
+
+            location = ""
+            for sel in li.LEGACY_LOCATION_SELECTORS:
+                el = page.query_selector(sel)
+                if el:
+                    location = el.inner_text().strip().splitlines()[0]
+                    break
+
+            jd_el = page.query_selector(li.LEGACY_JD_SELECTORS)
+            jd_text = jd_el.inner_text().strip() if jd_el else ""
+
+            insert_job(title, company, location, jd_text, job_url,
+                       role_profile=role_profile, language=language)
+            added += 1
+            print(f"  + {title} @ {company}")
+
+        except Exception as e:
+            print(f"  Warning: skipped card — {e}")
+    return added, skipped, len(cards)
+
+
+def _scrape_by_ids(page, guard, search_url, role_profile, language) -> tuple[int, int, int]:
+    """Strategy B (fallback): scroll to collect job IDs, then visit each /jobs/view/<id>/."""
+    print("  Strategy B: collecting job IDs via scroll...")
+    added = skipped = 0
+    job_ids: set[str] = set()
+
+    w, h = _viewport_size(page)
+    lx, ly = max(200, w // 4), h // 2
+    page.mouse.move(lx, ly)
+    page.mouse.click(lx, ly)
+    time.sleep(0.5)
+
+    for i in range(25):
+        ids = page.evaluate("""() => {
+            const els = document.querySelectorAll('[data-occludable-job-id],[data-job-id]');
+            return [...new Set([...els].map(e =>
+                e.getAttribute('data-occludable-job-id') ||
+                e.getAttribute('data-job-id')
+            ).filter(Boolean))];
+        }""")
+        ids += page.evaluate(li.JS_CARD_IDS, li.CARD_ID_PREFIX)
+        before = len(job_ids)
+        job_ids.update(ids)
+        print(f"  Scroll {i+1}: {len(job_ids)} job ID(s)")
+        for _ in range(3):
+            page.mouse.wheel(0, 500)
+            time.sleep(0.3)
+        time.sleep(1.2)
+        if len(job_ids) == before and i > 3:
+            break
+
+    print(f"  Collected {len(job_ids)} unique job ID(s)")
+    failures = 0
+    for jid in job_ids:
+        if added >= li.MAX_NEW_JOBS or failures >= li.MAX_FAILURES_IN_ROW:
+            break
+        job_url = li.view_url(jid)
+        try:
+            if _already_exists(job_url):
+                skipped += 1
+                continue
+            _goto_checked(page, guard, job_url)
+            data = li.read_view_page(page)
+            if not data["title"]:
+                failures += 1
+                continue
+            insert_job(data["title"], data["company"], data["location"], data["description"],
+                       job_url, role_profile=role_profile, language=language)
+            added += 1
+            failures = 0
+            print(f"  + {data['title']} @ {data['company']}")
+            time.sleep(li.pause())
+        except li.LinkedInBlocked:
+            raise
+        except Exception as e:
+            failures += 1
+            print(f"  Warning: {e}")
+    try:
+        page.goto(search_url, wait_until="domcontentloaded", timeout=15_000)
+    except Exception:
+        pass
+    return added, skipped, len(job_ids)
 
 
 def _scrape_linkedin_tab(page, role_profile=None, language=None) -> tuple[int, int]:
     """
     Scrape a LinkedIn job search tab.
-    Strategy A (fast): cards in DOM — click each to load detail panel, read JD in-place.
+    Strategy C (new AI search layout): job ids from card componentkey, click each card, read the pane.
+    Strategy A (old layout, fast): cards in DOM — click each to load detail panel, read JD in-place.
     Strategy B (fallback): scroll panel to collect job IDs, visit each page individually.
+    Raises li.LinkedInBlocked when LinkedIn shows a login, security check or rate limit.
     """
     print("[LinkedIn] Scraping...")
-    added = skipped = 0
-    search_url = page.url
+    added = skipped = found = 0
+    guard = li.BlockGuard(page)
 
     try:
-        time.sleep(2)
+        _settle(page)       # LinkedIn may still be redirecting /jobs/search/ -> /jobs/search-results/
+        guard.check()
+        search_url = page.url
 
-        # ── Strategy A: find cards already in DOM ──────────────────────────
-        cards = []
-        for sel in _LI_CARD_SELECTORS:
-            cards = page.query_selector_all(sel)
-            if cards:
-                print(f"  Strategy A: {len(cards)} cards via '{sel}'")
-                break
+        new_cards = _retry_once(page, lambda: page.locator(li.NEW_CARD_SELECTOR).count())
+        is_new = (new_cards > 0 or li.is_new_layout_url(search_url)
+                  or _retry_once(page, lambda: page.locator(li.LIST_SELECTOR).count()) > 0)
 
-        if cards:
-            # Scroll to load more cards first
-            _scroll_linkedin_panel(page, max_rounds=15, pause=1.2)
-            # Re-query after scrolling
-            for sel in _LI_CARD_SELECTORS:
-                more = page.query_selector_all(sel)
-                if more:
-                    cards = more
-                    break
-            print(f"  After scroll: {len(cards)} cards")
-
-            for card in cards:
-                try:
-                    # Extract job ID → build canonical /jobs/view/ URL
-                    job_id = (
-                        card.get_attribute("data-occludable-job-id")
-                        or card.get_attribute("data-job-id")
-                        or ""
-                    )
-                    if job_id:
-                        job_url = f"https://www.linkedin.com/jobs/view/{job_id}/"
-                    else:
-                        link_el = card.query_selector("a[href*='/jobs/view/']")
-                        if not link_el:
-                            skipped += 1
-                            continue
-                        job_url = link_el.get_attribute("href").split("?")[0]
-
-                    if _already_exists(job_url):
-                        skipped += 1
-                        continue
-
-                    # Click card → wait for right panel to load
-                    card.scroll_into_view_if_needed()
-                    card.click()
-                    time.sleep(2.0)
-
-                    # Read all fields from the right detail panel (works regardless of obfuscated card CSS)
-                    title = ""
-                    for sel in [
-                        "h2.job-details-jobs-unified-top-card__job-title",
-                        "h1.job-details-jobs-unified-top-card__job-title",
-                        "h1[class*='job-title']", "h2[class*='job-title']",
-                        ".jobs-details-top-card__job-title",
-                        "h1", "h2",
-                    ]:
-                        el = page.query_selector(sel)
-                        if el:
-                            t = el.inner_text().strip().splitlines()[0]
-                            if t:
-                                title = t
-                                break
-                    if not title:
-                        skipped += 1
-                        continue
-
-                    company = ""
-                    for sel in [
-                        ".job-details-jobs-unified-top-card__company-name a",
-                        ".jobs-unified-top-card__company-name a",
-                        "a[class*='company-name']",
-                        ".job-details-jobs-unified-top-card__company-name",
-                    ]:
-                        el = page.query_selector(sel)
-                        if el:
-                            company = el.inner_text().strip().splitlines()[0]
-                            break
-
-                    location = ""
-                    for sel in [
-                        ".job-details-jobs-unified-top-card__bullet",
-                        ".jobs-unified-top-card__bullet",
-                        "span[class*='bullet']",
-                        ".job-details-jobs-unified-top-card__tertiary-description",
-                    ]:
-                        el = page.query_selector(sel)
-                        if el:
-                            location = el.inner_text().strip().splitlines()[0]
-                            break
-
-                    jd_el = page.query_selector(_LI_JD_SELECTORS)
-                    jd_text = jd_el.inner_text().strip() if jd_el else ""
-
-                    insert_job(title, company, location, jd_text, job_url,
-                               role_profile=role_profile, language=language)
-                    added += 1
-                    print(f"  + {title} @ {company}")
-
-                except Exception as e:
-                    print(f"  Warning: skipped card — {e}")
-
+        if is_new:
+            added, skipped, found = _scrape_new_layout(page, guard, search_url, role_profile, language)
         else:
-            # ── Strategy B: scroll to collect job IDs via data-occludable-job-id ──
-            print("  Strategy B: collecting job IDs via scroll...")
-            job_ids: set[str] = set()
-
-            vp = page.viewport_size or {"width": 1280, "height": 800}
-            lx, ly = max(200, vp["width"] // 4), vp["height"] // 2
-            page.mouse.move(lx, ly)
-            page.mouse.click(lx, ly)
-            time.sleep(0.5)
-
-            for i in range(25):
-                ids = page.evaluate("""() => {
-                    const els = document.querySelectorAll('[data-occludable-job-id],[data-job-id]');
-                    return [...new Set([...els].map(e =>
-                        e.getAttribute('data-occludable-job-id') ||
-                        e.getAttribute('data-job-id')
-                    ).filter(Boolean))];
-                }""")
-                before = len(job_ids)
-                job_ids.update(ids)
-                print(f"  Scroll {i+1}: {len(job_ids)} job ID(s)")
-                for _ in range(3):
-                    page.mouse.wheel(0, 500)
-                    time.sleep(0.3)
-                time.sleep(1.2)
-                if len(job_ids) == before and i > 3:
+            cards = []
+            for sel in li.LEGACY_CARD_SELECTORS:
+                cards = _retry_once(page, lambda: page.query_selector_all(sel))
+                if cards:
+                    print(f"  Strategy A: {len(cards)} cards via '{sel}'")
                     break
+            if cards:
+                added, skipped, found = _scrape_legacy_cards(page, cards, role_profile, language)
+            else:
+                added, skipped, found = _scrape_by_ids(page, guard, search_url, role_profile, language)
 
-            print(f"  Collected {len(job_ids)} unique job ID(s)")
-            for jid in job_ids:
-                job_url = f"https://www.linkedin.com/jobs/view/{jid}/"
-                try:
-                    if _already_exists(job_url):
-                        skipped += 1
-                        continue
-                    page.goto(job_url, wait_until="domcontentloaded", timeout=25_000)
-                    time.sleep(1.5)
-                    title_el = page.query_selector("h1")
-                    title = title_el.inner_text().strip().splitlines()[0] if title_el else ""
-                    if not title:
-                        skipped += 1
-                        continue
-                    company_el = page.query_selector(
-                        ".job-details-jobs-unified-top-card__company-name a, "
-                        "a[class*='company']"
-                    )
-                    company = company_el.inner_text().strip().splitlines()[0] if company_el else ""
-                    loc_el = page.query_selector(".job-details-jobs-unified-top-card__bullet")
-                    location = loc_el.inner_text().strip().splitlines()[0] if loc_el else ""
-                    jd_el = page.query_selector(_LI_JD_SELECTORS)
-                    jd_text = jd_el.inner_text().strip() if jd_el else ""
-                    insert_job(title, company, location, jd_text, job_url,
-                               role_profile=role_profile, language=language)
-                    added += 1
-                    print(f"  + {title} @ {company}")
-                except Exception as e:
-                    print(f"  Warning: {e}")
-            try:
-                page.goto(search_url, wait_until="domcontentloaded", timeout=15_000)
-            except Exception:
-                pass
-
+    except li.LinkedInBlocked:
+        print(f"  {added} added, {skipped} skipped")
+        raise
     except Exception as e:
         print(f"  Error: {e}")
+    finally:
+        guard.close()
 
     print(f"  {added} added, {skipped} skipped")
+    if added == 0:
+        if skipped > 0:
+            print(f"  0 new jobs: all {skipped} job(s) on this tab are already in the database. "
+                  "Next step: change the search or filters, or scrape a different tab.")
+        elif found == 0:
+            print("  0 new jobs: no job cards were found on this tab. Next step: make sure the tab shows "
+                  "a LinkedIn job search with results (scroll the list once by hand), then scrape again. "
+                  "Run Diagnose if it keeps happening.")
+        else:
+            print(f"  0 new jobs: {found} job(s) were found but none could be read. LinkedIn may have "
+                  "changed its page. Next step: run Diagnose and report the output.")
     return added, skipped
+
 
 
 # ---------------------------------------------------------------------------
@@ -629,27 +802,33 @@ def diagnose():
             else:
                 print(f"          -> No matching search config")
 
-            is_li = "linkedin.com/jobs/" in url and "/view/" not in url
+            is_li = li.is_search_tab_url(url)
             is_ss = "stepstone.de/jobs" in url or "stepstone.de/stellenangebote" in url
 
             if is_li:
                 print("          -> LinkedIn job page detected")
+                layout = "new AI search layout (/jobs/search-results/)" if li.is_new_layout_url(url) else "old layout"
+                print(f"          -> Layout by URL: {layout}")
+                try:
+                    snippet = page.evaluate(li.JS_TEXT_SNIPPET)
+                except Exception:
+                    snippet = ""
+                reason = li.detect_linkedin_block(url, title, snippet)
+                print(f"          -> Block signal: {reason or 'none'}")
                 cards = []
-                for sel in _LI_CARD_SELECTORS:
+                for sel in li.CARD_SELECTORS:
                     found = page.query_selector_all(sel)
-                    if found:
-                        print(f"          -> Selector '{sel}' found {len(found)} card(s)")
+                    print(f"          -> Selector '{sel}': {len(found)} result(s)")
+                    if found and not cards:
                         cards = found
-                        break
-                    else:
-                        print(f"          -> Selector '{sel}': 0 results")
+                print(f"          -> New layout list container: {page.locator(li.LIST_SELECTOR).count()}, "
+                      f"detail pane: {page.locator(li.PANE_ROOT_SELECTOR).count()}, "
+                      f"card ids: {len(page.evaluate(li.JS_CARD_IDS, li.CARD_ID_PREFIX))}")
                 if not cards:
                     print("          -> NO JOB CARDS FOUND — running scroll test + DOM dump:")
                     # Try mouse scroll on left panel and recount links
-                    vp = page.viewport_size or {"width": 1280, "height": 800}
-                    lx, ly = max(200, vp["width"] // 4), vp["height"] // 2
+                    lx, ly = _list_center(page)
                     page.mouse.move(lx, ly)
-                    page.mouse.click(lx, ly)
                     time.sleep(0.5)
                     for _ in range(5):
                         page.mouse.wheel(0, 500)
