@@ -7,6 +7,21 @@
 
 ---
 
+## Download for Windows
+
+No Python, no GitHub, no command line needed.
+
+1. **Download** `JobPilot-Setup-<version>.exe` from the [latest release](https://github.com/BKnmz/jobpilot/releases/latest).
+2. **Run** it and click through the installer. It installs for your user only and needs no admin rights.
+3. If Windows shows a blue **SmartScreen** warning ("Windows protected your PC"), click **More info**, then **Run anyway**. The installer is not code-signed yet.
+4. Start **JobPilot** from the Start menu or the desktop shortcut. Your browser opens the app.
+
+Your data (database, CVs, API key) stays on your PC in `Documents\JobPilot`. Uninstalling JobPilot does not delete it.
+
+Developer setup is below.
+
+---
+
 ## What It Does
 
 JobPilot is a local desktop tool that takes the repetitive work out of job hunting:

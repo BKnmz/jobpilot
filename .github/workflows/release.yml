@@ -1,0 +1,63 @@
+name: Release (Windows installer)
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows-installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Unit tests
+        shell: bash
+        run: |
+          python -m pip install -e ".[dev]"
+          JOBPILOT_DISABLE_PLUGINS=1 python -m pytest -q
+
+      - name: Privacy scan (repo)
+        run: python tools/privacy_scan.py .
+
+      - name: Build portable folder
+        shell: pwsh
+        run: ./packaging/build_windows.ps1
+
+      - name: Privacy scan (build output)
+        run: python tools/privacy_scan.py build/JobPilot
+
+      - name: Install Inno Setup if missing
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue) -and -not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: Compile installer
+        shell: pwsh
+        run: |
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          $version = [regex]::Match((Get-Content pyproject.toml -Raw), '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
+          & $iscc "/DAppVersion=$version" packaging/jobpilot.iss
+          if ($LASTEXITCODE -ne 0) { throw "iscc failed" }
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: JobPilot-Setup
+          path: build/JobPilot-Setup-*.exe
+
+      - name: Attach installer to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        with:
+          files: build/JobPilot-Setup-*.exe
