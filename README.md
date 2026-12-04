@@ -16,7 +16,7 @@ JobPilot is a local desktop tool that takes the repetitive work out of job hunti
 | 🔍 **Scrape** | Opens your LinkedIn/Stepstone searches in your own browser and reads the listings |
 | 🤖 **Score** | AI rates each job 1–10 against your CV and shows which requirements you cover and miss |
 | ✅ **Review** | You approve or reject in a dashboard — nothing is sent automatically |
-| 📄 **Tailor** | AI rewrites your summary and reorders your bullets for the job, in English, German or Turkish |
+| 📄 **Tailor** | AI rewrites your summary and reorders your bullets for the job, in English, German, Spanish or Turkish |
 | 📤 **Apply** | Optional form filler that stops before Submit |
 
 **A human approves every step.**
@@ -27,7 +27,7 @@ JobPilot is a local desktop tool that takes the repetitive work out of job hunti
 
 - **AI job scoring** — score 1–10, a one-line reason, matched and missing keywords
 - **Your own role profiles** — define the kinds of job you apply for; each posting is sorted into one
-- **Base CVs per role and language** — English, German and Turkish, written natively, not translated
+- **Base CVs per role and language** — English, German, Spanish and Turkish, written natively, not translated
 - **Per-job CV tailoring** — one click on an approved job, download the .docx
 - **ATS-friendly .docx output** — plain Word document, no tables or graphics
 - **Pick your model** — choose from the models your API key offers; nothing is hardcoded
@@ -60,17 +60,17 @@ dependencies and starts the app.
 git clone https://github.com/BKnmz/jobpilot.git
 cd jobpilot
 pip install -r requirements.txt
-cp master_cv.example.md master_cv.md     # then replace it with your own CV
+cp jobpilot/sample_cv.md master_cv.md     # then replace it with your own CV
 streamlit run app.py
 ```
 
 Then, in the app:
 
-1. **⚙️ Settings** → paste your Gemini key, fill in contact details, adjust the role profiles to your field
-2. **🔍 Searches** → add your LinkedIn/Stepstone search URLs
-3. **🌐 Scrape** → open browser, log in, scrape
-4. **⭐ Review & Score** → score, then approve or reject
-5. **✅ Approved** → build base CVs, tailor per job, download
+1. **1 Setup** → paste your Gemini key, upload your CV, check or replace the sample role profile
+2. **2 Searches** → add your LinkedIn/Stepstone search URLs
+3. **3 Scrape** → open browser, log in, scrape
+4. **4 Review & Score** → score, then approve or reject
+5. **5 Approved** → build base CVs, tailor per job, download
 
 ---
 
@@ -83,7 +83,7 @@ jobpilot/
 │   ├── paths.py               ← where your data lives (JOBPILOT_HOME)
 │   ├── db.py                  ← SQLite storage and helpers
 │   ├── llm.py                 ← all AI calls, pluggable providers
-│   ├── languages.py           ← English / German / Turkish conventions
+│   ├── languages.py           ← English / German / Turkish / Spanish conventions
 │   ├── scraper.py             ← browser scraper (no AI calls)
 │   ├── generator.py           ← markdown → .docx
 │   ├── apply.py               ← form filler that stops before Submit
@@ -93,7 +93,7 @@ jobpilot/
 │   └── ui/                    ← Streamlit tabs
 ├── agents/                    ← small command-line wrappers
 ├── tests/
-├── master_cv.example.md       ← CV template (copy to master_cv.md)
+├── jobpilot/sample_cv.md      ← sample CV (copy to master_cv.md)
 └── run.bat                    ← Windows one-click launcher
 ```
 

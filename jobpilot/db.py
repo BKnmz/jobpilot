@@ -339,23 +339,38 @@ def slugify(text: str, max_len: int = 24) -> str:
     return slug[:max_len] or "profile"
 
 
+_SAMPLE_FLAG = "sample_profile_seeded"
+
+
 def _seed_role_profiles(conn) -> None:
     """Fill an empty role_profiles table, but only from what the user defined themselves.
 
-    JobPilot ships no predefined role profiles: each user creates their own, by hand or
-    with "Suggest role profiles from my CV" in Settings. The only other source is
-    HOME/profiles.seed.json, a private file the user may keep in their data folder.
+    JobPilot ships no career paths: each user creates their own, by hand or with
+    "Suggest role profiles from my CV" in Setup. The sources are HOME/profiles.seed.json, a
+    private file the user may keep in their data folder, and otherwise one neutral sample
+    profile (sample_profile.json) so a first-time user sees how a profile looks.
     Profile names older versions kept in settings (profile_1_name ...) are ignored:
     they were often test placeholders.
     """
     if conn.execute("SELECT COUNT(*) FROM role_profiles").fetchone()[0]:
         return
-    if not paths.ROLE_PROFILE_SEED.exists():
-        return
+    source = paths.ROLE_PROFILE_SEED
+    sample = not source.exists()
+    if sample:
+        # The sample goes into a brand-new database once: never into an existing one, and
+        # a user who deletes it must not see it come back.
+        if conn.execute("SELECT 1 FROM settings WHERE key=?", (_SAMPLE_FLAG,)).fetchone():
+            return
+        in_use = any(conn.execute(f"SELECT 1 FROM {t} LIMIT 1").fetchone()
+                     for t in ("jobs", "searches", "role_cvs"))
+        if in_use or conn.execute("SELECT 1 FROM settings WHERE key<>?", (_SAMPLE_FLAG,)).fetchone():
+            conn.execute("INSERT INTO settings (key, value) VALUES (?, '1')", (_SAMPLE_FLAG,))
+            return
+        source = paths.SAMPLE_PROFILE
     try:
-        loaded = json.loads(paths.ROLE_PROFILE_SEED.read_text(encoding="utf-8"))
+        loaded = json.loads(source.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return
+        return        # unreadable: skip without the flag, so a later start can try again
     items = [i for i in loaded if isinstance(i, dict) and i.get("name")] if isinstance(loaded, list) else []
 
     for pos, item in enumerate(items, start=1):
@@ -368,6 +383,8 @@ def _seed_role_profiles(conn) -> None:
              item.get("headline", ""), item.get("focus", ""), item.get("cert_tags", ""),
              item.get("cv_path", "")),
         )
+    if sample and items:
+        conn.execute("INSERT INTO settings (key, value) VALUES (?, '1')", (_SAMPLE_FLAG,))
 
 
 def get_role_profiles(active_only: bool = True) -> list[dict]:

@@ -89,6 +89,30 @@ LANGUAGES: dict[str, Language] = {
                 "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"),
         experience_aliases=("iş deneyimi", "deneyim", "iş tecrübesi", "profesyonel deneyim"),
     ),
+    "es": Language(
+        code="es",
+        name="Spanish",
+        native="Español",
+        headings={
+            "summary": "Resumen profesional",
+            "experience": "Experiencia profesional",
+            "education": "Formación",
+            "certifications": "Certificaciones",
+            "skills": "Competencias",
+            "languages": "Idiomas",
+        },
+        cv_rules=(
+            "Escribe todo en español, con tildes y ñ correctas. Los términos técnicos que en "
+            "español se usan habitualmente en inglés (p. ej. software, marketing, big data, "
+            "Team Lead) se mantienen en inglés. Sin foto, sin fecha de nacimiento, sin estado "
+            "civil y sin número de DNI/NIE. Viñetas breves, orientadas a resultados, sin 'yo'."
+        ),
+        present="Actualidad",
+        months=("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
+                "agosto", "septiembre", "octubre", "noviembre", "diciembre"),
+        experience_aliases=("experiencia", "experiencia laboral", "experiencia profesional",
+                            "trayectoria profesional"),
+    ),
 }
 
 DEFAULT_LANGUAGE = "en"
@@ -113,11 +137,13 @@ def experience_headings() -> set[str]:
 
 
 def format_date(lang_code: str, year: int, month: int, day: int | None = None) -> str:
-    """'15 November 2026' / '15. November 2026' / '15 Kasım 2026' (day optional)."""
+    """'15 November 2026' / '15. November 2026' / '15 Kasım 2026' / '15 de noviembre de 2026' (day optional)."""
     lang = get(lang_code)
     m = lang.months[month - 1]
     if day is None:
-        return f"{m} {year}"
+        return f"{m} de {year}" if lang.code == "es" else f"{m} {year}"
     if lang.code == "de":
         return f"{day}. {m} {year}"
+    if lang.code == "es":
+        return f"{day} de {m} de {year}"
     return f"{day} {m} {year}"

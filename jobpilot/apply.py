@@ -229,7 +229,7 @@ def main():
     missing = [k for k in ("full_name", "email", "phone") if not profile.get(k)]
     if missing:
         print(f"\nWarning: contact details are empty: {missing}")
-        print("Fill them in under Settings → Contact details in the app.\n")
+        print("Fill them in under 1 Setup → Contact details in the app.\n")
 
     # Detect platform
     platform = _detect_platform(job["source_url"] or "")

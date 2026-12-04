@@ -1,10 +1,10 @@
-"""Settings tab: AI provider and model, contact details, CV source, languages, role profiles."""
+"""Setup tab (step 1): AI key and models, contact details, master CV, languages, role profiles."""
 import os
 
 import streamlit as st
 
-from ... import db, languages, llm, paths
-from ..common import flash, heading, show_flash
+from ... import cv_import, db, languages, llm, paths
+from ..common import cv_is_unchanged_sample, flash, heading, show_flash
 
 _CONTACT_LABELS = {
     "full_name": ("Full name", "Jane Doe"),
@@ -17,7 +17,8 @@ _CONTACT_LABELS = {
 
 
 def _ai_section() -> None:
-    st.markdown("#### AI provider and model")
+    st.markdown("#### AI key and models")
+    st.caption("JobPilot uses an AI service to score jobs and write your CVs. A free Gemini key is enough.")
     available = llm.providers()
     active = llm.active_provider()
 
@@ -49,32 +50,42 @@ def _ai_section() -> None:
     if not active.available():
         return
 
-    cache = st.session_state.get("model_list")
-    if st.button("🔄 Load the models my key can use"):
-        try:
-            st.session_state["model_list"] = (active.name, active.list_models())
-        except Exception as exc:
-            st.error(f"Could not list models: {exc}")
-        cache = st.session_state.get("model_list")
-
     saved = {task: db.get_setting(f"model_{task}_{active.name}", "") for task in llm.TASKS}
-    if cache and cache[0] == active.name and cache[1]:
-        models = cache[1]
-        with st.form("model_form"):
-            picks = {}
-            for task, label in (("write", "Model for writing CVs"), ("score", "Model for scoring jobs")):
-                options = models if saved[task] in models or not saved[task] else [saved[task]] + models
-                index = options.index(saved[task]) if saved[task] in options else 0
-                picks[task] = st.selectbox(label, options, index=index)
-            if st.form_submit_button("💾 Save models", width="stretch"):
-                for task, model in picks.items():
-                    db.set_setting(f"model_{task}_{active.name}", model)
-                flash("Models saved.", "settings")
-                st.rerun()
     shown = {task: saved[task] or "chosen automatically on first use" for task in llm.TASKS}
-    st.info(f"**Writing:** `{shown['write']}`  |  **Scoring:** `{shown['score']}`\n\n"
-            "Providers retire models and change free limits. If calls start failing, "
-            "load the model list and pick a current one.")
+    st.markdown(f"**Models in use** — Writing: `{shown['write']}`  |  Scoring: `{shown['score']}`")
+
+    if st.button("🧪 Test my AI key"):
+        with st.spinner("Asking each model for one word..."):
+            for task, model, error in llm.check_models(active):
+                label = "Writing" if task == "write" else "Scoring"
+                if error:
+                    st.error(f"✗ {label} model `{model}`: {error}")
+                else:
+                    st.success(f"✓ {label} model `{model}` works")
+
+    with st.expander("Advanced: choose models"):
+        st.caption("Providers retire models and change free limits. JobPilot picks a recommended "
+                   "model per task; change it here if calls start failing.")
+        cache = st.session_state.get("model_list")
+        if st.button("🔄 Load the models my key can use"):
+            try:
+                st.session_state["model_list"] = (active.name, active.list_models())
+            except Exception as exc:
+                st.error(f"Could not list models: {llm.redact(str(exc), active)}")
+            cache = st.session_state.get("model_list")
+        if cache and cache[0] == active.name and cache[1]:
+            models = cache[1]
+            with st.form("model_form"):
+                picks = {}
+                for task, label in (("write", "Model for writing CVs"), ("score", "Model for scoring jobs")):
+                    options = models if saved[task] in models or not saved[task] else [saved[task]] + models
+                    index = options.index(saved[task]) if saved[task] in options else 0
+                    picks[task] = st.selectbox(label, options, index=index)
+                if st.form_submit_button("💾 Save models", width="stretch"):
+                    for task, model in picks.items():
+                        db.set_setting(f"model_{task}_{active.name}", model)
+                    flash("Models saved.", "settings")
+                    st.rerun()
 
 
 def _contact_section() -> None:
@@ -93,24 +104,47 @@ def _contact_section() -> None:
             st.rerun()
 
 
+def _import_cv(uploaded) -> None:
+    """Save an uploaded CV as the master CV (keeping a backup of the old one)."""
+    try:
+        text = cv_import.extract_text(uploaded.name, uploaded.getvalue())
+    except cv_import.CVImportError as exc:
+        st.error(str(exc))
+        return
+    cv_import.save_master_cv(text)
+    st.session_state["cv_upload_n"] = st.session_state.get("cv_upload_n", 0) + 1
+    flash(f"Your CV is saved as the master CV ({len(text.split())} words read from {uploaded.name}).",
+          "settings")
+    st.rerun()
+
+
 def _cv_section() -> None:
     st.markdown("#### Master CV")
-    st.caption("The full CV every tailored version is derived from, as a markdown file. "
-               "Leave blank to use `master_cv.md` in your data folder.")
-    with st.form("cv_path_form"):
-        new_path = st.text_input("Absolute path to master CV", value=db.get_setting("master_cv_path", ""),
-                                 placeholder=r"e.g. C:\Users\you\Documents\my_cv.md")
-        if st.form_submit_button("💾 Save path", width="stretch"):
-            db.set_setting("master_cv_path", new_path.strip())
-            flash("Path saved.", "settings")
-            st.rerun()
+    st.caption("Upload your CV once; every tailored version is derived from it. "
+               "Word, PDF, Markdown and text files work.")
+    n = st.session_state.get("cv_upload_n", 0)
+    uploaded = st.file_uploader("Upload your CV", type=list(cv_import.SUPPORTED), key=f"cv_upload_{n}")
+    if uploaded is not None and st.button("💾 Use this file as my master CV", width="stretch"):
+        _import_cv(uploaded)
+
     current = db.get_cv_path()
     if os.path.exists(current):
         st.success(f"✓ CV found: `{current}`")
     else:
         st.error(f"✗ CV not found: `{current}`")
 
+    with st.expander("Advanced: use a CV file from another folder"):
+        with st.form("cv_path_form"):
+            new_path = st.text_input("Absolute path to master CV", value=db.get_setting("master_cv_path", ""),
+                                     placeholder=r"e.g. C:\Users\you\Documents\my_cv.md",
+                                     help="A markdown file. Leave blank to use master_cv.md in your data folder.")
+            if st.form_submit_button("💾 Save path", width="stretch"):
+                db.set_setting("master_cv_path", new_path.strip())
+                flash("Path saved.", "settings")
+                st.rerun()
+
     st.markdown("#### CV languages")
+    st.caption("The languages you write applications in. You can switch per job later.")
     enabled = db.get_enabled_languages()
     chosen = st.multiselect("Languages you apply in", languages.codes(), default=enabled,
                             format_func=lambda c: languages.get(c).native)
@@ -134,12 +168,12 @@ def _profile_form(profile: dict | None) -> None:
             "What the CV should emphasise for this role", value=p.get("focus", ""), height=110,
             placeholder="e.g. Lead with analytics projects. Put data skills first. "
                         "Front-load bullets with measurable results.")
-        col_a, col_b = st.columns(2)
-        cert_tags = col_a.text_input("Certificate tags", value=p.get("cert_tags", ""),
-                                     placeholder="e.g. data, analytics",
-                                     help="Certificates with one of these tags are listed in the CV.")
-        cv_path = col_b.text_input("Own source CV (optional)", value=p.get("cv_path", ""),
-                                   placeholder="absolute path; blank = master CV")
+        cert_tags = st.text_input("Certificate tags", value=p.get("cert_tags", ""),
+                                  placeholder="e.g. data, analytics",
+                                  help="Certificates with one of these tags are listed in the CV.")
+        with st.expander("Advanced"):
+            cv_path = st.text_input("Own source CV (optional)", value=p.get("cv_path", ""),
+                                    placeholder="absolute path; blank = master CV")
         if st.form_submit_button("💾 Save role profile" if profile else "➕ Add role profile",
                                  width="stretch"):
             if not name.strip():
@@ -152,6 +186,22 @@ def _profile_form(profile: dict | None) -> None:
                 st.rerun()
 
 
+def _run_suggestion() -> bool:
+    """Ask the AI for role profiles based on the master CV; the result waits for review.
+
+    Returns True when suggestions came back."""
+    try:
+        with open(db.get_cv_path(), encoding="utf-8") as f:
+            cv_text = f.read()
+        with st.spinner("Reading your CV..."):
+            st.session_state["profile_suggestions"] = llm.suggest_role_profiles(cv_text)
+        st.session_state.pop("suggest_error", None)
+        return True
+    except Exception as exc:
+        st.session_state["suggest_error"] = llm.redact(str(exc), llm.active_provider())
+        return False
+
+
 def _suggest_section() -> None:
     with st.container(border=True):
         st.caption("JobPilot reads your master CV and proposes up to 3 kinds of job you can apply "
@@ -161,14 +211,7 @@ def _suggest_section() -> None:
             st.warning("Add your master CV first (see Master CV above).")
             return
         if st.button("✨ Suggest role profiles from my CV", key="suggest_profiles", width="stretch"):
-            try:
-                with open(cv_path, encoding="utf-8") as f:
-                    cv_text = f.read()
-                with st.spinner("Reading your CV..."):
-                    st.session_state["profile_suggestions"] = llm.suggest_role_profiles(cv_text)
-                st.session_state.pop("suggest_error", None)
-            except Exception as exc:
-                st.session_state["suggest_error"] = str(exc)
+            _run_suggestion()
         if st.session_state.get("suggest_error"):
             st.error(st.session_state["suggest_error"])
 
@@ -203,6 +246,37 @@ def _suggest_section() -> None:
                 st.rerun()
 
 
+def _sample_offer(profiles: list[dict]) -> None:
+    """Once the user has their own CV, offer to swap the shipped sample profile for real ones."""
+    sample = next((p for p in profiles if p["name"] == paths.SAMPLE_PROFILE_NAME), None)
+    if not sample or not os.path.exists(db.get_cv_path()) or cv_is_unchanged_sample(db.get_cv_path()):
+        return
+    if st.button("Replace the sample profile with profiles suggested from my CV", key="replace_sample",
+                 width="stretch"):
+        if _run_suggestion():          # the sample goes only once real suggestions are in hand
+            db.delete_role_profile(sample["id"])
+        st.rerun()
+
+
+def _delete_button(profile: dict) -> None:
+    """A visible Delete button; it asks 'are you sure' before anything is removed."""
+    key = f"del_ask_{profile['id']}"
+    if not st.session_state.get(key):
+        if st.button("🗑 Delete", key=f"del_profile_{profile['id']}"):
+            st.session_state[key] = True
+            st.rerun()
+        return
+    st.warning(f"Delete the role profile `{profile['name']}`? Its base CVs are unlinked too.")
+    yes, no, _ = st.columns([1, 1, 4])
+    if yes.button("Yes, delete it", key=f"del_yes_{profile['id']}", type="primary"):
+        st.session_state.pop(key, None)
+        db.delete_role_profile(profile["id"])
+        st.rerun()
+    if no.button("Cancel", key=f"del_no_{profile['id']}"):
+        st.session_state.pop(key, None)
+        st.rerun()
+
+
 def _profiles_section() -> None:
     st.markdown("#### Role profiles")
     st.caption("The kinds of job you apply for. Each one gets its own base CV per language, "
@@ -214,6 +288,10 @@ def _profiles_section() -> None:
     if not profiles:
         st.info("No role profiles yet. Let JobPilot suggest them from your master CV, "
                 "or add one by hand.")
+    if any(p["name"] == paths.SAMPLE_PROFILE_NAME for p in profiles):
+        st.info("The profile below is only a sample. Upload your CV, then replace it with "
+                "profiles suggested from your CV, or edit it.")
+    _sample_offer(profiles)
     _suggest_section()
     for profile in profiles:
         with st.expander(profile["name"]):
@@ -221,16 +299,13 @@ def _profiles_section() -> None:
             source = db.get_profile_cv_path(profile["id"])
             if not os.path.exists(source):
                 st.error(f"✗ Source CV not found: `{source}`")
-            if st.checkbox("Delete this role profile", key=f"del_confirm_{profile['id']}"):
-                if st.button("🗑 Delete", key=f"del_profile_{profile['id']}"):
-                    db.delete_role_profile(profile["id"])
-                    st.rerun()
+            _delete_button(profile)
     with st.expander("➕ Add a role profile"):
         _profile_form(None)
 
 
 def render() -> None:
-    heading("Settings")
+    heading("1 Setup")
     show_flash("settings")
     st.caption(f"Data folder: `{paths.HOME}`")
     _ai_section()

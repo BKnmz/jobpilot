@@ -20,6 +20,9 @@ CV_OUT_DIR = HOME / "cv_outputs"
 BASE_CV_DIR = CV_OUT_DIR / "base"
 EDGE_PROFILE_DIR = HOME / ".edge_scraper_profile"
 ROLE_PROFILE_SEED = HOME / "profiles.seed.json"   # optional, private: the user's own profiles
+SAMPLE_CV = PKG_DIR / "sample_cv.md"            # shipped: the fictional sample CV
+SAMPLE_PROFILE = PKG_DIR / "sample_profile.json"   # shipped: one neutral example profile
+SAMPLE_PROFILE_NAME = "Supply Chain Analyst (sample)"
 
 
 def resolve(path: str | os.PathLike) -> Path:

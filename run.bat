@@ -31,7 +31,7 @@ if not exist ".env" (
 REM Check master CV
 if not exist "master_cv.md" (
     echo No master_cv.md yet. Copying the example -- replace it with your own CV.
-    copy master_cv.example.md master_cv.md >nul
+    copy jobpilot\sample_cv.md master_cv.md >nul
 )
 
 echo.

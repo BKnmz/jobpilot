@@ -9,6 +9,47 @@ def test_fresh_database_has_no_predefined_role_profiles():
     assert not (paths.PKG_DIR / "data" / "profiles.example.json").exists()
 
 
+def test_sample_profile_is_seeded_once_and_does_not_come_back():
+    with db._connect() as conn:
+        conn.execute("DELETE FROM settings WHERE key='sample_profile_seeded'")
+    db.init_db()
+    profiles = db.get_role_profiles()
+    assert [p["name"] for p in profiles] == [paths.SAMPLE_PROFILE_NAME]
+    assert "supply chain" in profiles[0]["keywords"]
+    db.delete_role_profile(profiles[0]["id"])
+    db.init_db()
+    assert db.get_role_profiles(active_only=False) == []
+
+
+def test_sample_profile_never_goes_into_an_existing_database():
+    with db._connect() as conn:
+        conn.execute("DELETE FROM settings WHERE key='sample_profile_seeded'")
+    db.insert_job("Dev", "Acme", "Berlin", "jd", "https://example.com/old")
+    db.init_db()
+    assert db.get_role_profiles(active_only=False) == []
+    assert db.get_setting("sample_profile_seeded") == "1"           # decided once, not retried
+    with db._connect() as conn:
+        conn.execute("DELETE FROM settings WHERE key='sample_profile_seeded'")
+        conn.execute("DELETE FROM jobs")
+    db.set_setting("llm_provider", "gemini")                          # any other setting means "in use"
+    db.init_db()
+    assert db.get_role_profiles(active_only=False) == []
+
+
+def test_unreadable_sample_file_skips_without_setting_the_flag(monkeypatch, tmp_path):
+    broken = tmp_path / "broken.json"
+    broken.write_text("{not json", encoding="utf-8")
+    monkeypatch.setattr(paths, "SAMPLE_PROFILE", broken)
+    with db._connect() as conn:
+        conn.execute("DELETE FROM settings WHERE key='sample_profile_seeded'")
+    db.init_db()
+    assert db.get_role_profiles(active_only=False) == []
+    assert db.get_setting("sample_profile_seeded") == ""
+    monkeypatch.undo()
+    db.init_db()                                                      # a later start can still seed it
+    assert [p["name"] for p in db.get_role_profiles()] == [paths.SAMPLE_PROFILE_NAME]
+
+
 def test_user_seed_file_wins_over_examples():
     paths.ROLE_PROFILE_SEED.write_text(json.dumps([
         {"name": "Nurse", "keywords": "care, ward", "headline": "Registered Nurse", "focus": "x"}
@@ -76,7 +117,7 @@ def test_contact_details_and_languages():
     assert db.get_profile()["full_name"] == "Jane Doe"
     assert db.contact_line() == "Leipzig | jane@example.com"
 
-    assert db.get_enabled_languages() == ["en", "de", "tr"]
+    assert db.get_enabled_languages() == ["en", "de", "tr", "es"]
     db.set_setting("cv_languages", "tr, xx, en")
     assert db.get_enabled_languages() == ["en", "tr"]
 

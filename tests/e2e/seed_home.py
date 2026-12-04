@@ -5,7 +5,7 @@ Run as a subprocess:  python seed_home.py <repo_root> [--no-profiles]
 It runs in its own process because jobpilot.paths reads JOBPILOT_HOME once, at import time,
 and the pytest process already points somewhere else.
 All names, companies and contact details below are invented. The only input file is the
-git-tracked master_cv.example.md (fictional "Alex Demo").
+git-tracked jobpilot/sample_cv.md (fictional "Alex Demo").
 """
 import shutil
 import sys
@@ -49,12 +49,14 @@ JOBS = [
 def main() -> None:
     with_profiles = "--no-profiles" not in sys.argv
     db.init_db()
-    shutil.copy(repo_root / "master_cv.example.md", paths.DEFAULT_MASTER_CV)
+    shutil.copy(paths.SAMPLE_CV, paths.DEFAULT_MASTER_CV)
     db.set_profile_fields({
         "full_name": "Alex Demo", "email": "alex.demo@example.com", "phone": "+49 151 000 0000",
         "location": "Hamburg, Germany", "linkedin_url": "linkedin.com/in/alexdemo",
     })
     role = None
+    for p in db.get_role_profiles(active_only=False):    # drop the sample profile; the app seeds it once
+        db.delete_role_profile(p["id"])
     if with_profiles and not db.get_role_profiles():
         ids = [db.save_role_profile(None, **p) for p in PROFILES]
         role = ids[1]                  # jobs start tagged "Operations Analyst"

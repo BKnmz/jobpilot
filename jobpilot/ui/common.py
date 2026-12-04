@@ -6,7 +6,7 @@ import sys
 
 import streamlit as st
 
-from .. import db, paths
+from .. import db, llm, paths
 
 
 def flash(message: str, scope: str) -> None:
@@ -20,6 +20,37 @@ def show_flash(scope: str) -> None:
     """Show (once) the messages stored by flash() for this scope. Call near the top of a tab."""
     for message in st.session_state.pop(f"_flash_{scope}", []):
         st.success(message)
+
+
+def cv_is_unchanged_sample(path: str) -> bool:
+    sample = paths.SAMPLE_CV
+    try:
+        with open(path, encoding="utf-8") as f, open(sample, encoding="utf-8") as g:
+            return f.read().strip() == g.read().strip()
+    except OSError:
+        return False
+
+
+def setup_status() -> list[dict]:
+    """The four things JobPilot needs before it is useful, each as {key, ok, text}.
+
+    `text` says what is missing and which step fixes it. Pure data: the UI decides how to show it."""
+    cv_path = db.get_cv_path()
+    if not os.path.exists(cv_path):
+        cv_ok, cv_text = False, "Add your master CV. Go to 1 Setup."
+    elif cv_is_unchanged_sample(cv_path):
+        cv_ok, cv_text = False, "Your master CV is still the sample. Upload your own in 1 Setup."
+    else:
+        cv_ok, cv_text = True, ""
+    return [
+        {"key": "ai_key", "ok": llm.active_provider().available(),
+         "text": "Add your AI key. Go to 1 Setup."},
+        {"key": "master_cv", "ok": cv_ok, "text": cv_text},
+        {"key": "role_profile", "ok": bool(db.get_role_profiles()),
+         "text": "Create a role profile. Go to 1 Setup."},
+        {"key": "search", "ok": bool(db.get_active_searches()),
+         "text": "Add a job search. Go to 2 Searches."},
+    ]
 
 
 CSS = """

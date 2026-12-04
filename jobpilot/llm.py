@@ -46,7 +46,7 @@ class Provider:
         key = self.api_key()
         if not key:
             raise LLMError(
-                f"{self.env_key} is not set. Add it in the app's Settings tab. "
+                f"{self.env_key} is not set. Add it in the app's 1 Setup tab. "
                 f"Get a key at {self.key_url}"
             )
         return key
@@ -62,15 +62,22 @@ class Provider:
         raise NotImplementedError
 
 
-def pick_gemini_default(models: list[str]) -> str:
-    """Choose the newest plain 'gemini-<version>-flash' model from a model list."""
+def pick_gemini_default(models: list[str], task: str | None = None) -> str:
+    """Choose the recommended Gemini model from a model list.
+
+    Scoring is many small calls, so it gets the newest plain 'gemini-<n>-flash-lite'.
+    Writing (and no task) gets the newest plain 'gemini-<n>-flash'.
+    """
+    suffix = "flash-lite" if task == "score" else "flash"
     best: tuple[float, str] | None = None
     for name in models:
-        m = re.fullmatch(r"gemini-(\d+(?:\.\d+)?)-flash", name)
+        m = re.fullmatch(rf"gemini-(\d+(?:\.\d+)?)-{suffix}", name)
         if m and (best is None or float(m.group(1)) > best[0]):
             best = (float(m.group(1)), name)
     if best:
         return best[1]
+    if task == "score":   # no flash-lite offered: the writing model is a safe choice
+        return pick_gemini_default(models)
     skip = ("image", "tts", "live", "audio", "embedding", "preview", "exp")
     for name in models:
         if "flash" in name and not any(s in name for s in skip):
@@ -109,7 +116,7 @@ class GeminiProvider(Provider):
             return legacy or _FALLBACK_GEMINI_MODEL
         if legacy and legacy in models:
             return legacy
-        return pick_gemini_default(models)
+        return pick_gemini_default(models, task)
 
     def generate(self, prompt, *, model, system=None, want_json=False, max_tokens=None) -> str:
         import google.genai as genai
@@ -325,28 +332,32 @@ def is_retryable(exc: Exception) -> bool:
 
 
 def _explain(exc: Exception, provider: Provider, model: str) -> LLMError:
-    msg = str(exc)
+    msg = redact(str(exc), provider)
     low = msg.lower()
     if isinstance(exc, LLMError):
         return exc
     if "404" in low or "not found" in low or "not_found" in low:
         return LLMError(
             f"The model '{model}' is not available for your {provider.label} key. "
-            f"Choose another one in Settings → AI model. ({msg[:160]})")
+            f"Choose another one in 1 Setup → AI models. ({msg[:160]})")
     if is_rate_limit(exc):
         return LLMError(f"{provider.label} rate limit or quota reached for '{model}': {msg[:300]}")
     if is_retryable(exc):
         return LLMError(f"{provider.label} is busy right now ('{model}'). Try again in a few minutes, "
-                        f"or pick another model in Settings. ({msg[:200]})")
+                        f"or pick another model in 1 Setup. ({msg[:200]})")
     return LLMError(f"{provider.label} call failed ({model}): {msg[:400]}")
 
 
-def generate(prompt: str, *, task: str = "write", system: str | None = None,
-             want_json: bool = False, max_tokens: int | None = None,
-             retries: int = 3) -> str:
-    """Run one prompt with the active provider. Waits and retries on rate limits and outages."""
-    provider = active_provider()
-    model = model_for(task, provider)
+def _is_model_unavailable(exc: Exception) -> bool:
+    """True when the model itself is missing, judged by the status code where there is one."""
+    if getattr(exc, "code", None) == 404 or str(getattr(exc, "status", "")).upper() == "NOT_FOUND":
+        return True
+    msg = str(exc).lower()
+    return "404 not_found" in msg or "is not found for api version" in msg
+
+
+def _try_model(provider: Provider, model: str, prompt: str, system: str | None,
+               want_json: bool, max_tokens: int | None, retries: int) -> str:
     delay = RETRY_DELAY
     for attempt in range(retries):
         try:
@@ -359,8 +370,64 @@ def generate(prompt: str, *, task: str = "write", system: str | None = None,
                 time.sleep(delay)
                 delay *= 2
                 continue
-            raise _explain(exc, provider, model) from exc
+            raise
     raise LLMError("No answer after retries.")
+
+
+def recommended_model(task: str, provider: Provider) -> str | None:
+    """The provider's current recommended model for a task, or None if it cannot be found out."""
+    try:
+        return provider.default_model(task)
+    except Exception:
+        return None
+
+
+def generate(prompt: str, *, task: str = "write", system: str | None = None,
+             want_json: bool = False, max_tokens: int | None = None,
+             retries: int = 3) -> str:
+    """Run one prompt with the active provider. Waits and retries on rate limits and outages.
+
+    If the chosen model is not available, or its quota stays exhausted after the retries,
+    the recommended model for the task is tried once."""
+    provider = active_provider()
+    model = model_for(task, provider)
+    try:
+        return _try_model(provider, model, prompt, system, want_json, max_tokens, retries)
+    except Exception as exc:
+        first_error = exc
+    if _is_model_unavailable(first_error) or is_rate_limit(first_error):
+        fallback = recommended_model(task, provider)
+        if fallback and fallback != model:
+            print(f"    '{model}' failed; trying the recommended model '{fallback}' instead.")
+            try:
+                return _try_model(provider, fallback, prompt, system, want_json, max_tokens, 1)
+            except Exception as exc:
+                raise LLMError(f"Model '{model}' failed: {_explain(first_error, provider, model)} "
+                               f"Then the recommended model '{fallback}' failed too: "
+                               f"{_explain(exc, provider, fallback)}") from exc
+    raise _explain(first_error, provider, model) from first_error
+
+
+def redact(text: str, provider: Provider) -> str:
+    """Hide the provider's API key if an error message happens to contain it."""
+    key = provider.api_key()
+    return text.replace(key, "***") if key else text
+
+
+def check_models(provider: Provider | None = None) -> list[tuple[str, str, str]]:
+    """Send one tiny prompt to the saved writing and scoring models, without retries.
+
+    Returns (task, model, error) per task; error is "" when the call worked."""
+    provider = provider or active_provider()
+    results = []
+    for task in TASKS:
+        model = model_for(task, provider)
+        try:
+            provider.generate("Reply with the single word: ok", model=model)
+            results.append((task, model, ""))
+        except Exception as exc:
+            results.append((task, model, redact(str(exc), provider)[:300]))
+    return results
 
 
 def parse_json(text: str) -> dict:

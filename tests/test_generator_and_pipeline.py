@@ -53,11 +53,49 @@ def test_render_writes_clean_docx(tmp_path):
 
 
 def test_languages_cover_three_locales():
-    assert languages.codes() == ["en", "de", "tr"]
+    assert languages.codes() == ["en", "de", "tr", "es"]
     assert {"berufserfahrung", "iş deneyimi", "professional experience"} <= languages.experience_headings()
     assert languages.get("xx").code == "en"
     assert languages.format_date("de", 2026, 11, 15) == "15. November 2026"
     assert languages.format_date("tr", 2026, 11, 15) == "15 Kasım 2026"
+
+
+CV_ES = """# Lucía Marín
+
+Madrid | lucia@example.com | linkedin.com/in/luciamarin
+
+## Analista de cadena de suministro | Logística
+
+## Resumen profesional
+
+Analista con experiencia en logística.
+
+## Experiencia profesional
+
+**Almacenes Norte S.A.** · Madrid
+*Analista* · enero 2021 – Actualidad
+- **Previsión de demanda** para tres mercados
+
+## Idiomas
+
+Español, Inglés
+"""
+
+
+def test_spanish_cv_parses_and_renders(tmp_path):
+    es = languages.get("es")
+    assert es.native == "Español" and es.headings["education"] == "Formación"
+    assert languages.format_date("es", 2026, 11, 15) == "15 de noviembre de 2026"
+    assert "experiencia profesional" in languages.experience_headings()
+    for banned in ("foto", "fecha de nacimiento", "DNI"):
+        assert banned in es.cv_rules
+    data = generator._parse(CV_ES)
+    assert data["headline"] == "Analista de cadena de suministro | Logística"
+    assert [s["title"] for s in data["sections"]] == ["Resumen profesional", "Experiencia profesional", "Idiomas"]
+    md = tmp_path / "cv.md"
+    md.write_text(CV_ES, encoding="utf-8")
+    text = "\n".join(p.text for p in Document(generator.render(str(md))).paragraphs)
+    assert "Lucía Marín" in text and "Experiencia profesional" in text and "Almacenes Norte S.A. | Madrid" in text
 
 
 def test_scoring_run_end_to_end(fake_llm, master_cv, capsys):

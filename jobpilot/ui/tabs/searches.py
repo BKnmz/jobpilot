@@ -41,7 +41,7 @@ def render() -> None:
 
     st.markdown("#### Add a new search")
     if not labels:
-        st.warning("Create your role profiles first: Settings → Role profiles. JobPilot can suggest them from your CV.")
+        st.warning("Create your role profiles first: 1 Setup → Role profiles. JobPilot can suggest them from your CV.")
         return
 
     # The form is only reset after a successful insert: bumping the counter gives it fresh widgets.

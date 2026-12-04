@@ -2,7 +2,7 @@
 import streamlit as st
 
 from .. import db, links, paths, plugins
-from .common import CSS, esc
+from .common import CSS, esc, setup_status
 from .tabs import approved, review, scrape, searches, settings, stats
 
 
@@ -39,6 +39,15 @@ def _footer() -> None:
         st.markdown(f'<div class="jp-footer">{" · ".join(parts)}</div>', unsafe_allow_html=True)
 
 
+def _checklist(slot) -> None:
+    """A short to-do list above the tabs; gone once everything is set up.
+
+    Filled after the tabs have run, so what a Setup action just changed is already counted."""
+    missing = [item["text"] for item in setup_status() if not item["ok"]]
+    if missing:
+        slot.info("**Finish setting up:**\n\n" + "\n".join(f"- {text}" for text in missing))
+
+
 def main() -> None:
     st.set_page_config(page_title="JobPilot", page_icon="🚀", layout="wide")
     paths.load_env()
@@ -50,15 +59,17 @@ def main() -> None:
     for err in plugins.errors:
         st.warning(f"An add-on could not be loaded — {err}")
 
+    checklist_slot = st.container()   # sits above the tabs, filled once they have rendered
+
     core_before = [
-        ("🔍  Searches", searches.render),
-        ("🌐  Scrape", scrape.render),
-        ("⭐  Review & Score", review.render),
-        ("✅  Approved", approved.render),
+        ("1 Setup", settings.render),
+        ("2 Searches", searches.render),
+        ("3 Scrape", scrape.render),
+        ("4 Review & Score", review.render),
+        ("5 Approved", approved.render),
     ]
     core_after = [
-        ("📊  Stats", stats.render),
-        ("⚙️  Settings", settings.render),
+        ("Stats", stats.render),
     ]
     entries = core_before + list(plugins.tabs) + core_after
 
@@ -66,4 +77,5 @@ def main() -> None:
         with tab:
             render()
 
+    _checklist(checklist_slot)
     _footer()

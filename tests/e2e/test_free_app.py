@@ -10,7 +10,7 @@ from e2e_helpers import click, open_app, settle, tab, text_of, wait_text
 
 pytestmark = pytest.mark.e2e
 
-TABS = ["Searches", "Scrape", "Review & Score", "Approved", "Stats", "Settings"]
+TABS = ["1 Setup", "2 Searches", "3 Scrape", "4 Review & Score", "5 Approved", "Stats"]
 
 
 def panel(page):
@@ -41,8 +41,7 @@ def test_app_loads_with_six_tabs(app, page):
     open_app(page, app.url)
     labels = [t.strip() for t in page.get_by_role("tab").all_inner_texts()]
     assert len(labels) == 6, labels
-    for expected in TABS:
-        assert any(expected in label for label in labels), (expected, labels)
+    assert [label.strip() for label in labels] == TABS, labels
     assert page.locator(".brand-badge").inner_text().strip() == "Free"
     kofi = page.locator('.jp-footer a[href="https://ko-fi.com/consultbknmz"]')
     assert kofi.count() == 1
@@ -55,7 +54,7 @@ def test_app_loads_with_six_tabs(app, page):
 
 def test_settings_provider_contact_profile_languages(app, page):
     open_app(page, app.url)
-    tab(page, "Settings")
+    tab(page, "1 Setup")
     body = text_of(page)
     assert "Demo (offline)" in body
     assert "key is set" in body                       # demo provider is considered ready
@@ -70,12 +69,12 @@ def test_settings_provider_contact_profile_languages(app, page):
     saved = {r["field_name"]: r["field_value"] for r in app.query("SELECT * FROM profile")}
     assert saved["full_name"] == "Sam Example" and saved["email"] == "sam.example@example.com"
     open_app(page, app.url)
-    tab(page, "Settings")
+    tab(page, "1 Setup")
     expect(panel(page).get_by_label("Full name")).to_have_value("Sam Example")
 
     # add a role profile
     expander = page.locator('[data-testid="stExpander"]').filter(has_text="Add a role profile")
-    expander.locator("summary").click()
+    expander.locator("summary").first.click()
     expander.get_by_label("Name", exact=True).fill("Demand Planner")
     expander.get_by_role("textbox", name="Keywords that identify this kind of job").fill("SQL, dashboards")
     expander.get_by_label("CV headline").fill("Demand Planner | Retail")
@@ -90,7 +89,7 @@ def test_settings_provider_contact_profile_languages(app, page):
     expect(remove).to_have_count(1)
     remove.click()
     settle(page)
-    assert app.query("SELECT value FROM settings WHERE key='cv_languages'")[0]["value"] == "en,de"
+    assert app.query("SELECT value FROM settings WHERE key='cv_languages'")[0]["value"] == "en,de,es"
 
 
 # 3 ---------------------------------------------------------------------------
@@ -106,7 +105,7 @@ def _add_search(page, label: str, url: str, platform: str | None = None) -> None
 
 def test_searches_add_validate_toggle_delete(app, page):
     open_app(page, app.url)
-    tab(page, "Searches")
+    tab(page, "2 Searches")
     assert "No searches configured yet" in text_of(page)
 
     _add_search(page, "Demo Planner Hamburg", "https://example.com/search?q=planner", platform="stepstone")
@@ -135,7 +134,7 @@ def test_searches_add_validate_toggle_delete(app, page):
 def test_searches_form_keeps_input_after_validation_error(app, page):
     """A failed submit should not wipe what the user typed."""
     open_app(page, app.url)
-    tab(page, "Searches")
+    tab(page, "2 Searches")
     _add_search(page, "Keep my text", "ftp://x")
     wait_text(page, "The URL must start with http")
     expect(panel(page).get_by_label("Label", exact=True)).to_have_value("Keep my text")
@@ -144,7 +143,7 @@ def test_searches_form_keeps_input_after_validation_error(app, page):
 def test_searches_success_message_is_visible(app, page):
     """After adding a search the user should see a confirmation, not only a changed list."""
     open_app(page, app.url)
-    tab(page, "Searches")
+    tab(page, "2 Searches")
     _add_search(page, "Confirm me", "https://example.com/search?q=1")
     wait_text(page, "Confirm me")
     assert "Added: Confirm me" in text_of(page)
@@ -154,7 +153,7 @@ def test_searches_success_message_is_visible(app, page):
 
 def test_review_score_approve_reject(app, page):
     open_app(page, app.url)
-    tab(page, "Review & Score")
+    tab(page, "4 Review & Score")
     assert "3 unscored job(s)" in text_of(page)
     click(page, "Score 3 job(s) with Demo (offline)", timeout=120000)
 
@@ -185,7 +184,7 @@ def _approve_two(app):
 def test_approved_build_base_cv_tailor_download_apply(app_factory, page, tmp_path):
     app = app_factory(prepare=_approve_two)
     open_app(page, app.url)
-    tab(page, "Approved")
+    tab(page, "5 Approved")
     wait_text(page, "2 approved job(s)")
     assert "✗ EN" in text_of(page)
 
@@ -220,7 +219,7 @@ def test_approved_build_base_cv_tailor_download_apply(app_factory, page, tmp_pat
 def test_approved_german_tailor_uses_german_headings(app_factory, page, tmp_path):
     app = app_factory(prepare=lambda a: set_status(a, 2, "approved", 7))
     open_app(page, app.url)
-    tab(page, "Approved")
+    tab(page, "5 Approved")
     wait_text(page, "1 approved job(s)")
     click(page, "Tailor CV for this job", timeout=120000)
     expect(page.locator("strong", has_text="Tailored").first).to_be_visible(timeout=60000)
@@ -256,7 +255,7 @@ def test_stats_counts_and_danger_zone(app_factory, page):
     click(page, "Clear All Jobs")
     assert app.query("SELECT * FROM jobs") == []
     wait_text(page, "No jobs in the database yet")
-    tab(page, "Review & Score")
+    tab(page, "4 Review & Score")
     assert "No scored jobs yet" in text_of(page)
 
 
@@ -289,13 +288,13 @@ def test_html_in_scraped_text_is_escaped(app_factory, page):
     page.on("dialog", lambda d: (dialogs.append(d.message), d.dismiss()))
     open_app(page, app.url)
 
-    for name in ("Searches", "Review & Score", "Approved"):
+    for name in ("2 Searches", "4 Review & Score", "5 Approved"):
         tab(page, name)
         body = text_of(page)
         assert "<img src=x onerror=alert(1)>Dev" in body, f"{name}: title is not shown literally"
         assert page.locator('img[src="x"], img[src="y"]').count() == 0, name
         assert page.locator("script:not([src])", has_text="alert").count() == 0, name
-    tab(page, "Review & Score")
+    tab(page, "4 Review & Score")
     assert "<b>bold</b>Corp" in text_of(page)
     assert page.locator("strong", has_text="Corp").count() <= 1
     assert page.locator("u", has_text="Corp2").count() == 0
@@ -307,7 +306,7 @@ def test_html_in_scraped_text_is_escaped(app_factory, page):
 def test_settings_save_confirmation_is_visible(app, page):
     """After 'Save contact details' the user should see a confirmation, not a silent reload."""
     open_app(page, app.url)
-    tab(page, "Settings")
+    tab(page, "1 Setup")
     panel(page).get_by_label("Full name").fill("Sam Example")
     click(page, "Save contact details")
     assert "Saved." in text_of(page)
@@ -322,10 +321,10 @@ def test_settings_suggest_role_profiles_from_cv(app_factory, page):
     open_app(page, app.url)
 
     # Searches and Approved tell the user what is missing instead of showing an empty dropdown
-    tab(page, "Searches")
-    assert "Create your role profiles first: Settings" in text_of(page)
+    tab(page, "2 Searches")
+    assert "Create your role profiles first: 1 Setup" in text_of(page)
 
-    tab(page, "Settings")
+    tab(page, "1 Setup")
     assert "No role profiles yet" in text_of(page)
     click(page, "Suggest role profiles from my CV")
     keep = panel(page).get_by_label("Use this profile")
@@ -340,6 +339,54 @@ def test_settings_suggest_role_profiles_from_cv(app_factory, page):
     wait_text(page, "Saved 1 role profile(s)")
     expect(page.locator("summary").filter(has_text="Supply Chain Analyst (edited)")).to_have_count(1)
 
-    tab(page, "Searches")
+    tab(page, "2 Searches")
     panel(page).get_by_label("Role profile", exact=True).first.click()
     expect(page.get_by_role("option", name="Supply Chain Analyst (edited)")).to_be_visible()
+
+
+# 9 ---------------------------------------------------------------------------
+
+def _fresh_install(app):
+    """No profiles, no seeded flag: the server seeds the sample profile on start, as for a new user."""
+    for table in ("role_profiles", "jobs", "searches", "role_cvs", "settings"):   # a brand-new database
+        app.execute(f"DELETE FROM {table}")
+
+
+def test_first_run_checklist_cv_upload_and_sample_profile(app_factory, page, tmp_path):
+    app = app_factory(prepare=_fresh_install)
+    open_app(page, app.url)
+    assert [r["name"] for r in app.query("SELECT name FROM role_profiles")] == ["Supply Chain Analyst (sample)"]
+    body = text_of(page)
+    assert "Finish setting up" in body
+    assert "Go to 2 Searches" in body and "still the sample" in body
+    assert "Add your AI key" not in body                       # the demo provider counts as ready
+
+    tab(page, "1 Setup")
+    assert "The profile below is only a sample" in text_of(page)
+    cv = tmp_path / "my_cv.md"
+    cv.write_text("# Sam Example\n\nSam Example | Bremen\n\n## Summary\n\nPlanner.\n", encoding="utf-8")
+    original = (Path(app.home) / "master_cv.md").read_text(encoding="utf-8")
+    panel(page).locator('input[type="file"]').set_input_files(str(cv))
+    click(page, "Use this file as my master CV")
+    wait_text(page, "Your CV is saved as the master CV")
+    assert (app.home / "master_cv.md").read_text(encoding="utf-8").startswith("# Sam Example")
+    backups = list((app.home / "cv_outputs" / "backups").glob("master_cv-*.md"))
+    assert [x.read_text(encoding="utf-8") for x in backups] == [original]
+    assert "still the sample" not in text_of(page)
+
+    click(page, "Replace the sample profile with profiles suggested from my CV")
+    expect(panel(page).get_by_label("Use this profile")).to_have_count(2)
+    assert app.query("SELECT * FROM role_profiles") == []
+
+
+def test_delete_role_profile_asks_for_confirmation(app, page):
+    open_app(page, app.url)
+    tab(page, "1 Setup")
+    first = page.locator('[data-testid="stExpander"]').filter(has_text="Supply Chain Analyst").first
+    first.locator("summary").first.click()
+    first.get_by_role("button", name="Delete").first.click()
+    wait_text(page, "Delete the role profile")
+    assert len(app.query("SELECT * FROM role_profiles")) == 2          # asked first, nothing deleted yet
+    click(page, "Yes, delete it")
+    expect(page.locator("summary").filter(has_text="Supply Chain Analyst")).to_have_count(0, timeout=20000)
+    assert [r["name"] for r in app.query("SELECT name FROM role_profiles")] == ["Operations Analyst"]

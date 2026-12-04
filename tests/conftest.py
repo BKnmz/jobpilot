@@ -52,6 +52,8 @@ def fresh_home():
             import shutil
             shutil.rmtree(item)
     db.init_db()
+    with db._connect() as conn:       # drop the sample profile; tests that want it re-seed it
+        conn.execute("DELETE FROM role_profiles")
     yield
 
 
@@ -80,6 +82,6 @@ def profiles():
 
 @pytest.fixture
 def master_cv():
-    text = (paths.REPO_ROOT / "master_cv.example.md").read_text(encoding="utf-8")
+    text = paths.SAMPLE_CV.read_text(encoding="utf-8")
     paths.DEFAULT_MASTER_CV.write_text(text, encoding="utf-8")
     return text
