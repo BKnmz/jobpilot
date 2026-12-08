@@ -1,5 +1,6 @@
 """Setup tab (step 1): AI key and models, contact details, master CV, languages, role profiles."""
 import os
+from urllib.parse import urlparse
 
 import streamlit as st
 
@@ -30,38 +31,103 @@ def _files_section() -> None:
         st.page_link(common.PAGES["stats"], label="Delete jobs or start over: Stats → Manage data")
 
 
+_PICKER_LABELS = {"gemini": "Google Gemini (recommended, free key)"}
+_COMPAT_KEYS = ("OPENAI_COMPAT_BASE_URL", "OPENAI_COMPAT_API_KEY", "OPENAI_COMPAT_PRESET")
+
+
+def _key_form(provider: llm.Provider) -> None:
+    """Key field for a provider that only needs an API key (Gemini and most add-ons)."""
+    current = provider.api_key()
+    with st.container(border=True):
+        st.caption(f"{provider.label} — get a key at {provider.key_url}. {provider.key_hint}")
+        key_field = f"api_key_{provider.name}"
+        new_key = kept(st.text_input, provider.env_key, key_field, value=current, type="password")
+        if st.button(f"💾 Save {provider.label} key", key=f"save_key_{provider.name}", width="stretch"):
+            paths.save_env_value(provider.env_key, new_key.strip())
+            forget(key_field)
+            st.session_state.pop("model_list", None)
+            flash("Key saved to the .env file in your data folder.", "settings")
+            st.rerun()
+
+
+def _compat_form(provider: llm.OpenAICompatibleProvider) -> None:
+    """Service, address and key for any OpenAI-compatible server. Each service keeps its own
+    fields, so typing in one and switching to another does not mix them up."""
+    presets = llm.PRESETS
+    names = list(presets)
+    saved_url = provider.base_url()
+    saved_preset = os.environ.get(provider.preset_env, "")
+    saved_preset = saved_preset if saved_preset in presets else ("custom" if saved_url else "openai")
+    with st.container(border=True):
+        choice = kept(st.selectbox, "Service", "oc_preset", options=names, index=names.index(saved_preset),
+                      format_func=lambda k: presets[k]["label"], valid=names)
+        preset = presets[choice]
+        same = choice == saved_preset
+        url = kept(st.text_input, "Server address (base URL)", f"oc_url_{choice}",
+                   value=(saved_url if same and saved_url else preset["base_url"]), placeholder="https://example.com/v1")
+        key = ""
+        if preset["needs_key"] or choice == "custom":
+            key = kept(st.text_input, "API key" + ("" if preset["needs_key"] else " (optional)"),
+                       f"oc_key_{choice}", value=provider.api_key() if same else "", type="password")
+            if preset["key_url"]:
+                st.link_button("Get a key", preset["key_url"])
+        if not preset["needs_key"] and choice != "custom":
+            st.caption(f"Runs on your PC, no key needed. Start it first ({preset['key_url']}), then save.")
+            st.info("Local models need at least 7B parameters and a context of 8k tokens or more; "
+                    "in Ollama set num_ctx (e.g. OLLAMA_CONTEXT_LENGTH=8192).")
+        if key.strip() and url.strip().lower().startswith("http://") and not llm.is_local_url(url.strip()):
+            st.warning("This address uses http://, so your key would travel unencrypted. Use https:// "
+                       "unless the server is on your own network.")
+        if st.button("💾 Save AI settings", key="save_compat", width="stretch"):
+            url = url.strip().rstrip("/")
+            problem = llm.check_base_url(url)
+            if problem:
+                st.error(problem)
+                return
+            old_key = provider.api_key()
+            if saved_url and urlparse(url).hostname != urlparse(saved_url).hostname and key.strip() == old_key:
+                key = ""                                            # never send the old key to a new host
+                flash("The saved key was removed because the server address changed. "
+                      "Paste the key for the new server and save again.", "settings")
+            if (choice, url) != (saved_preset, saved_url):          # other service: old model names no longer apply
+                for task in llm.TASKS:
+                    db.set_setting(f"model_{task}_{provider.name}", "")
+            for name, value in zip(_COMPAT_KEYS, (url, key.strip(), choice)):
+                paths.save_env_value(name, value)
+            forget(f"oc_url_{choice}", f"oc_key_{choice}")
+            st.session_state.pop("model_list", None)
+            flash("AI settings saved to the .env file in your data folder.", "settings")
+            st.rerun()
+
+
 def _ai_section() -> None:
-    st.markdown("#### AI key and models")
-    st.caption("JobPilot uses an AI service to score jobs and write your CVs. A free Gemini key is enough.")
+    st.markdown("#### Choose your AI")
+    st.caption("JobPilot uses an AI service to score jobs and write your CVs. A free Gemini key is enough; "
+               "OpenAI, Mistral, Groq, DeepSeek, OpenRouter and local servers such as Ollama work too.")
     available = llm.providers()
     active = llm.active_provider()
 
-    if len(available) > 1:
-        names = list(available)
-        chosen = st.selectbox("Provider", names, index=names.index(active.name),
-                              format_func=lambda n: available[n].label)
-        if chosen != active.name:
-            db.set_setting("llm_provider", chosen)
-            st.session_state.pop("model_list", None)
-            st.rerun()
+    names = list(available)
+    chosen = st.selectbox("Provider", names, index=names.index(active.name),
+                          format_func=lambda n: _PICKER_LABELS.get(n, available[n].label))
+    if chosen != active.name:
+        db.set_setting("llm_provider", chosen)
+        st.session_state.pop("model_list", None)
+        st.rerun()
 
-    for provider in available.values():
-        current = provider.api_key()
-        with st.container(border=True):
-            st.caption(f"{provider.label} — get a key at {provider.key_url}. {provider.key_hint}")
-            key_field = f"api_key_{provider.name}"
-            new_key = kept(st.text_input, provider.env_key, key_field, value=current, type="password")
-            if st.button(f"💾 Save {provider.label} key", key=f"save_key_{provider.name}", width="stretch"):
-                paths.save_env_value(provider.env_key, new_key.strip())
-                forget(key_field)
-                st.session_state.pop("model_list", None)
-                flash("Key saved to the .env file in your data folder.", "settings")
-                st.rerun()
-        if provider.name == active.name:
-            if current:
-                st.success(f"✓ {provider.label} key is set")
-            else:
-                st.error(f"✗ No {provider.label} key — scoring and CV writing will fail.")
+    if isinstance(active, llm.OpenAICompatibleProvider):
+        _compat_form(active)
+        if active.available():
+            st.success(f"✓ {active.preset['label'].split(' (')[0]} at {active.base_url()} is set up")
+        else:
+            st.error("✗ Choose a service, then fill in the address and key and save. "
+                     "Scoring and CV writing will fail until then.")
+    else:
+        _key_form(active)
+        if active.api_key():
+            st.success(f"✓ {active.label} key is set")
+        else:
+            st.error(f"✗ No {active.label} key — scoring and CV writing will fail.")
 
     if not active.available():
         return
@@ -82,6 +148,7 @@ def _ai_section() -> None:
     with st.expander("Advanced: choose models"):
         st.caption("Providers retire models and change free limits. JobPilot picks a recommended "
                    "model per task; change it here if calls start failing.")
+        typeable = isinstance(active, llm.OpenAICompatibleProvider)     # servers differ: allow typing a name
         cache = st.session_state.get("model_list")
         if st.button("🔄 Load the models my key can use"):
             try:
@@ -89,17 +156,18 @@ def _ai_section() -> None:
             except Exception as exc:
                 st.error(f"Could not list models: {llm.redact(str(exc), active)}")
             cache = st.session_state.get("model_list")
-        if cache and cache[0] == active.name and cache[1]:
-            models = cache[1]
+        if cache and cache[0] == active.name and cache[1] or typeable:
+            models = cache[1] if cache and cache[0] == active.name else []
             with st.form("model_form"):
                 picks = {}
                 for task, label in (("write", "Model for writing CVs"), ("score", "Model for scoring jobs")):
                     options = models if saved[task] in models or not saved[task] else [saved[task]] + models
-                    index = options.index(saved[task]) if saved[task] in options else 0
-                    picks[task] = st.selectbox(label, options, index=index)
+                    index = (options.index(saved[task]) if saved[task] in options else 0) if options else None
+                    picks[task] = st.selectbox(label, options, index=index, accept_new_options=typeable)
                 if st.form_submit_button("💾 Save models", width="stretch"):
                     for task, model in picks.items():
-                        db.set_setting(f"model_{task}_{active.name}", model)
+                        if model:
+                            db.set_setting(f"model_{task}_{active.name}", model)
                     flash("Models saved.", "settings")
                     st.rerun()
 

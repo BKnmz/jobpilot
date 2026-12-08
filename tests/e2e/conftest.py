@@ -110,11 +110,14 @@ class App:
         return self.log.read_text(encoding="utf-8", errors="replace") if self.log.exists() else ""
 
 
-def _start_app(prepare=None, disable_plugins: bool = True, profiles: bool = True) -> App:
+def _start_app(prepare=None, disable_plugins: bool = True, profiles: bool = True,
+               demo_llm: bool = True) -> App:
     home = Path(tempfile.mkdtemp(prefix="jobpilot_e2e_"))
     env = os.environ.copy()
     env.update({"JOBPILOT_HOME": str(home), "JOBPILOT_DEMO_LLM": "1", "PYTHONUTF8": "1",
                 "PYTHONIOENCODING": "utf-8"})
+    if not demo_llm:
+        env.pop("JOBPILOT_DEMO_LLM")
     if disable_plugins:
         env["JOBPILOT_DISABLE_PLUGINS"] = "1"
     else:
@@ -159,8 +162,8 @@ def app_factory():
     """Start apps; prepare(app) may edit the DB before the server starts."""
     started: list[App] = []
 
-    def make(prepare=None, disable_plugins: bool = True, profiles: bool = True) -> App:
-        a = _start_app(prepare, disable_plugins, profiles)
+    def make(prepare=None, disable_plugins: bool = True, profiles: bool = True, demo_llm: bool = True) -> App:
+        a = _start_app(prepare, disable_plugins, profiles, demo_llm)
         started.append(a)
         return a
 

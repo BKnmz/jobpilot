@@ -23,6 +23,14 @@ def _check(label: str, status: str, detail: str = "") -> bool:
     return status == PASS
 
 
+def _server_reachable(provider) -> bool:
+    try:
+        provider.list_models()
+        return True
+    except Exception:
+        return False
+
+
 def run(show_models: bool = False) -> tuple[int, int]:
     db.init_db()
     print("\n=== JobPilot Health Report ===\n")
@@ -78,10 +86,15 @@ def run(show_models: bool = False) -> tuple[int, int]:
             results.append(_check("Document generator", FAIL, str(exc)[:80]))
 
     provider = llm.active_provider()
+    local = isinstance(provider, llm.OpenAICompatibleProvider) and not provider.preset["needs_key"]
     if not provider.available():
-        results.append(_check("AI key", FAIL, f"{provider.env_key} not set — add it in 1 Setup"))
+        results.append(_check("AI key", FAIL, "no server address set — add it in 1 Setup" if local
+                              else f"{provider.env_key} not set — add it in 1 Setup"))
+    elif local and not _server_reachable(provider):
+        results.append(_check("AI key", FAIL, f"server not reachable at {provider.base_url()}"))
     else:
-        results.append(_check("AI key", PASS, f"{provider.label} key is set"))
+        results.append(_check("AI key", PASS, f"server reachable at {provider.base_url()}" if local
+                              else f"{provider.label} key is set"))
         if show_models:
             try:
                 models = provider.list_models()

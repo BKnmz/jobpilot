@@ -43,6 +43,7 @@ JobPilot is a local desktop tool that takes the repetitive work out of job hunti
 - **AI job scoring** — score 1–10, a one-line reason, matched and missing keywords
 - **Your own role profiles** — define the kinds of job you apply for; each posting is sorted into one
 - **Base CVs per role and language** — English, German, Spanish and Turkish, written natively, not translated
+- **Application tracker** — mark jobs applied, follow-up reminders, status history (see Tracker below)
 - **Per-job CV tailoring** — one click on an approved job, download the .docx
 - **ATS-friendly .docx output** — plain Word document, no tables or graphics
 - **Pick your model** — choose from the models your API key offers; nothing is hardcoded
@@ -55,10 +56,32 @@ JobPilot is a local desktop tool that takes the repetitive work out of job hunti
 
 - Python 3.11+
 - Microsoft Edge or Google Chrome (built and tested on Windows)
-- A Google Gemini API key ([free tier available](https://aistudio.google.com/app/apikey), no credit card)
+- An AI key: a Google Gemini key ([free tier available](https://aistudio.google.com/app/apikey), no credit card) or one from an OpenAI-compatible service (see Providers)
 
 Google's free tier has per-model daily limits that change over time. If scoring stops with a quota
 message, pick another model in Settings or continue the next day.
+
+## Providers
+
+Choose your AI in **1 Setup → Choose your AI**:
+
+| Provider | Key | Notes |
+|---|---|---|
+| Google Gemini (recommended) | free key | the default |
+| OpenAI-compatible | depends | OpenAI, Mistral, Groq, DeepSeek, OpenRouter, Ollama, LM Studio, or any server with a `/chat/completions` API |
+
+For an OpenAI-compatible service, pick it from the **Service** list. The address is filled in for you
+and you can edit it; paste your key (the **Get a key** button opens the right page) and click Save.
+Ollama and LM Studio run on your PC and need no key: start them, pick the service, save.
+Choose **Custom** for any other server.
+Local models need at least 7B parameters and a context of 8k tokens or more; in Ollama set num_ctx (e.g. OLLAMA_CONTEXT_LENGTH=8192).
+Then click **Test my AI key**. The settings are stored in the `.env` file in your data folder
+(`OPENAI_COMPAT_BASE_URL`, `OPENAI_COMPAT_API_KEY`, `OPENAI_COMPAT_PRESET`).
+
+JobPilot asks the service which models it offers and picks a small, cheap one for scoring and a larger
+one for writing. You can change both under **Advanced: choose models** (you can also type a model name).
+Scoring and CV writing send your CV and job text only to the service you chose; with Ollama or
+LM Studio nothing leaves your PC.
 
 ---
 
@@ -85,11 +108,29 @@ the repository folder, or `JOBPILOT_HOME`, for its data.
 
 Then, in the app:
 
-1. **1 Setup** → paste your Gemini key, upload your CV, check or replace the sample role profile
+1. **1 Setup** → choose your AI and paste its key, upload your CV, check or replace the sample role profile
 2. **2 Searches** → add your LinkedIn/Stepstone search URLs
 3. **3 Scrape** → open browser, log in, scrape
 4. **4 Review & Score** → score, then approve or reject
 5. **5 Approved & Applied** → build base CVs, tailor per job, download
+
+---
+
+## Tracker
+
+After you send an application, mark the job as applied on **5 Approved & Applied**. JobPilot then
+keeps track of it:
+
+- **Statuses after approved:** applied, interview, offer, declined (the company said no), withdrawn
+  (you pulled out). Change them in the Applied list; every change is saved at once and kept in the
+  job's history with its date. Add a short note per job if you like.
+- **Follow-up reminder:** a job marked applied gets a follow-up date, 7 days later by default.
+  Change the number of days on the **Stats** page ("Follow up after (days)"), or set the date per job.
+- **Follow-ups due:** jobs whose date is today or earlier are listed at the top of the page, with
+  one-click buttons: *Followed up (+7 days)*, *Interview*, *Declined*, *Clear reminder*.
+- **Funnel:** the Stats page shows how many jobs went from scraped to approved, applied, interview and offer.
+
+Everything stays in your local database; nothing is sent anywhere.
 
 ---
 

@@ -153,6 +153,328 @@ class GeminiProvider(Provider):
         return text
 
 
+# ---------------------------------------------------------------------------
+# OpenAI-compatible providers (OpenAI, Mistral, Groq, DeepSeek, OpenRouter, Ollama, LM Studio, ...)
+# ---------------------------------------------------------------------------
+
+# Each preset: label, base_url, key_url (where to get a key), needs_key, and ordered regex hints
+# (re.search on the model id) for the scoring model (small/cheap) and the writing model (larger).
+# The models themselves always come from the live model list; hints only rank what is offered.
+_LOCAL_MID = r"[:\-/]([7-9]|1\d)(\.\d+)?b\b"        # 7B-19B: the smallest size that follows these prompts
+_LOCAL_LARGE = r"[:\-/]([2-9]\d)(\.\d+)?b\b"
+PRESETS: dict[str, dict] = {
+    "openai": {
+        "label": "OpenAI", "base_url": "https://api.openai.com/v1",
+        "key_url": "https://platform.openai.com/api-keys", "needs_key": True,
+        "score_hints": (r"nano", r"mini"),
+        "write_hints": (r"^gpt-\d+(\.\d+)?$", r"^gpt-4o$", r"mini"),
+    },
+    "mistral": {
+        "label": "Mistral", "base_url": "https://api.mistral.ai/v1",
+        "key_url": "https://console.mistral.ai/api-keys", "needs_key": True,
+        "score_hints": (r"small", r"ministral", r"8b"),
+        "write_hints": (r"^mistral-medium", r"^mistral-large", r"small"),
+    },
+    "groq": {
+        "label": "Groq", "base_url": "https://api.groq.com/openai/v1",
+        "key_url": "https://console.groq.com/keys", "needs_key": True,
+        "score_hints": (r"8b", r"instant", r"gemma"),
+        "write_hints": (r"70b", r"120b", r"versatile", r"8b"),
+    },
+    "deepseek": {
+        "label": "DeepSeek", "base_url": "https://api.deepseek.com/v1",
+        "key_url": "https://platform.deepseek.com/api_keys", "needs_key": True,
+        "score_hints": (r"chat",),
+        "write_hints": (r"chat",),
+    },
+    "openrouter": {
+        "label": "OpenRouter", "base_url": "https://openrouter.ai/api/v1",
+        "key_url": "https://openrouter.ai/keys", "needs_key": True,
+        "score_hints": (r"flash-lite", r"nano", r"mini", r"8b", r"flash"),
+        "write_hints": (r"/gpt-\d+(\.\d+)?$", r"gemini-[\d.]+-flash$", r"mini"),
+    },
+    "ollama": {
+        "label": "Ollama (local, no key)", "base_url": "http://localhost:11434/v1",
+        "key_url": "https://ollama.com/download", "needs_key": False,
+        "score_hints": (_LOCAL_MID,),
+        "write_hints": (_LOCAL_LARGE, _LOCAL_MID),
+    },
+    "lmstudio": {
+        "label": "LM Studio (local, no key)", "base_url": "http://localhost:1234/v1",
+        "key_url": "https://lmstudio.ai/", "needs_key": False,
+        "score_hints": (_LOCAL_MID,),
+        "write_hints": (_LOCAL_LARGE, _LOCAL_MID),
+    },
+    "custom": {
+        "label": "Custom (any OpenAI-compatible server)", "base_url": "",
+        "key_url": "", "needs_key": False,
+        "score_hints": (r"mini", r"small", r"nano", r"flash", r"lite", r"8b", r"7b"),
+        "write_hints": (r"large", r"70b", r"medium", r"pro"),
+    },
+}
+
+_NOT_CHAT = ("embed", "whisper", "tts", "audio", "image", "dall-e", "moderation", "realtime",
+             "transcribe", "rerank", "guard", "speech", "video", "ocr")
+_NOISY = ("preview", "search", "instruct-", "exp", "vision", "codex", "coder", "deep-research")
+
+
+def _version_key(name: str) -> tuple:
+    """Rank so that plain, undated, newer and shorter names come first."""
+    dated = bool(re.search(r"\d{4}-\d{2}-\d{2}|[-@]\d{4,8}$|\d{8}", name))
+    noisy = any(n in name for n in _NOISY)
+    numbers = tuple(-float(n) for n in re.findall(r"\d+(?:\.\d+)?", re.sub(r"\d{4}-\d{2}-\d{2}|\d{8}", "", name))[:3])
+    return (noisy, dated, numbers or (0.0,), len(name))
+
+
+def pick_default(provider: str, models: list[str], task: str | None = None) -> str:
+    """Choose the recommended model for a task from a live model list.
+
+    `provider` is "gemini" or an OpenAI-compatible preset key ("openai", "groq", "ollama", ...);
+    any other value uses the generic (custom) hints. Scoring is many small calls, so it prefers
+    small or cheap models; writing prefers the larger general model. Returns "" for an empty list.
+    """
+    if provider == "gemini":
+        return pick_gemini_default(models, task)
+    usable = [m for m in models if not any(s in m.lower() for s in _NOT_CHAT)]
+    if not usable:
+        return models[0] if models else ""
+    preset = PRESETS.get(provider, PRESETS["custom"])
+
+    def best(hints) -> str | None:
+        for hint in hints:
+            hits = [m for m in usable if re.search(hint, m.lower())]
+            if hits:
+                return min(hits, key=_version_key)
+        return None
+
+    if task == "score":
+        found = best(preset["score_hints"])
+        if found:
+            return found
+    found = best(preset["write_hints"])
+    if found:
+        return found
+    small = preset["score_hints"] + PRESETS["custom"]["score_hints"]
+    big = [m for m in usable if not any(re.search(h, m.lower()) for h in small)]
+    return min(big or usable, key=_version_key)
+
+
+def check_base_url(url: str) -> str:
+    """Why a server address cannot be used, or "" when it is fine (http/https, no credentials)."""
+    from urllib.parse import urlparse
+
+    try:
+        parts = urlparse(url.strip())
+        host = parts.hostname
+    except ValueError:
+        return "That is not a valid address."
+    if parts.scheme not in ("http", "https") or not host:
+        return "The server address must start with http:// or https://"
+    if "@" in parts.netloc:
+        return "Do not put a user name or key in the address; use the API key field."
+    return ""
+
+
+def is_local_url(url: str) -> bool:
+    """True when the address points at this PC."""
+    from urllib.parse import urlparse
+
+    try:
+        return (urlparse(url).hostname or "").lower() in ("localhost", "127.0.0.1", "::1")
+    except ValueError:
+        return False
+
+
+class ProviderHTTPError(RuntimeError):
+    """An HTTP error from an OpenAI-compatible server. `code` lets llm.generate's fallback see a 404."""
+
+    def __init__(self, code: int, message: str):
+        super().__init__(message)
+        self.code = code
+
+
+class OpenAICompatibleProvider(Provider):
+    """Any server that speaks the OpenAI chat API: OpenAI, Mistral, Groq, DeepSeek, OpenRouter,
+    Ollama, LM Studio and others. Plain REST through `requests`.
+
+    Settings live in HOME/.env: OPENAI_COMPAT_BASE_URL, OPENAI_COMPAT_API_KEY (optional for local
+    servers) and OPENAI_COMPAT_PRESET."""
+    name = "openai_compat"
+    label = "OpenAI-compatible (OpenAI, Mistral, Groq, Ollama, ...)"
+    env_key = "OPENAI_COMPAT_API_KEY"
+    url_env = "OPENAI_COMPAT_BASE_URL"
+    preset_env = "OPENAI_COMPAT_PRESET"
+    key_hint = "Works with OpenAI, Mistral, Groq, DeepSeek, OpenRouter and local servers such as Ollama."
+
+    def __init__(self):
+        self._no_json_mode: set[str] = set()
+
+    def base_url(self) -> str:
+        paths.load_env()
+        url = os.environ.get(self.url_env, "").strip().rstrip("/")
+        return url if url and not check_base_url(url) else ""
+
+    def preset_key(self) -> str:
+        paths.load_env()
+        key = os.environ.get(self.preset_env, "").strip()
+        return key if key in PRESETS else "custom"
+
+    @property
+    def preset(self) -> dict:
+        return PRESETS[self.preset_key()]
+
+    @property
+    def key_url(self) -> str:
+        return self.preset["key_url"]
+
+    @property
+    def is_local(self) -> bool:
+        return self.preset_key() in ("ollama", "lmstudio")
+
+    @property
+    def timeout(self) -> tuple[int, int]:
+        """(connect, read) seconds: a local model may need minutes for a long CV."""
+        return (10, 300) if self.is_local else (10, 120)
+
+    @property
+    def min_interval(self) -> float:
+        if self.is_local:
+            return 0.0
+        if self.preset_key() == "custom":
+            return 0.0 if is_local_url(self.base_url()) else 1.0
+        return 2.0
+
+    def available(self) -> bool:
+        return bool(self.base_url()) and (bool(self.api_key()) or not self.preset["needs_key"])
+
+    def _headers(self) -> dict:
+        key = self.api_key()
+        headers = {"Content-Type": "application/json"}
+        if key:
+            headers["Authorization"] = f"Bearer {key}"
+        return headers
+
+    def _request(self, method: str, path: str, payload: dict | None = None) -> dict:
+        import requests
+
+        base = self.base_url()
+        if not base:
+            raise LLMError("No server address is set. Add it in the app's 1 Setup tab.")
+        try:
+            response = requests.request(method, f"{base}{path}", headers=self._headers(),
+                                        json=payload, timeout=self.timeout)
+        except requests.Timeout as exc:
+            if self.is_local:       # retrying would just wait another few minutes
+                raise LLMError(f"The local model did not answer within {self.timeout[1]} s. Try a smaller "
+                               "model or a shorter CV, and check that Ollama or LM Studio is not busy.") from None
+            raise ProviderHTTPError(408, "request timed out") from exc
+        except requests.RequestException as exc:
+            raise LLMError(redact(f"Could not reach {base}: {type(exc).__name__}. "
+                                  "Is the server running and the address right?", self)) from None
+        if response.status_code >= 400:
+            raise self._http_error(response, path, (payload or {}).get("model", ""))
+        try:
+            return response.json()
+        except ValueError:
+            raise LLMError(f"{base} did not answer with JSON. Is the address an OpenAI-compatible "
+                           "one (usually ending in /v1)?") from None
+
+    def _http_error(self, response, path: str = "", model: str = "") -> Exception:
+        code = response.status_code
+        try:
+            body = response.json()
+            detail = body.get("error", body) if isinstance(body, dict) else body
+            detail = detail.get("message", detail) if isinstance(detail, dict) else detail
+        except ValueError:
+            detail = response.text
+        detail = redact(" ".join(str(detail).split())[:300], self)
+        if code in (401, 403):
+            return LLMError(f"{self.preset['label'].split(' (')[0]} rejected the key (HTTP {code}). "
+                            f"Check the key in 1 Setup. {detail}")
+        names_model = _model_missing(detail) or bool(model and model in str(detail))
+        if code == 404 and not names_model:     # wrong address, not a missing model: no model fallback
+            return LLMError(f"The server at {self.base_url()} has nothing at {path} (HTTP 404). The address "
+                            f"usually ends with /v1. {detail}")
+        if code in (404, 400, 422) and names_model and (code == 404 or _model_missing(detail)):
+            return ProviderHTTPError(404, f"404 not found: {detail}")
+        if code == 429:
+            return ProviderHTTPError(429, f"429 rate limit: {detail}")
+        if code in (500, 502, 503, 504):
+            return ProviderHTTPError(code, f"{code} unavailable: {detail}")
+        return ProviderHTTPError(code, f"HTTP {code}: {detail}")
+
+    def list_models(self) -> list[str]:
+        data = self._request("GET", "/models")
+        items = data.get("data", data.get("models", [])) if isinstance(data, dict) else data
+        names = [(m.get("id") or m.get("name") or "") if isinstance(m, dict) else str(m) for m in items]
+        return sorted({n for n in names if n})
+
+    def default_model(self, task: str) -> str:
+        try:
+            models = self.list_models()
+        except Exception as exc:
+            raise LLMError(f"Could not read the model list ({redact(str(exc), self)[:160]}). "
+                           "Type a model name in 1 Setup → Advanced.") from None
+        model = pick_default(self.preset_key(), models, task)
+        if not model:
+            raise LLMError("The server lists no models. Load one (for example in Ollama or LM Studio) "
+                           "or type a model name in 1 Setup → Advanced.")
+        return model
+
+    def _chat(self, payload: dict) -> dict:
+        """POST the chat request, adapting once to servers that reject JSON mode or max_tokens."""
+        dropped_json = False
+        for _ in range(3):
+            try:
+                data = self._request("POST", "/chat/completions", payload)
+            except ProviderHTTPError as exc:
+                low = str(exc).lower()
+                if exc.code == 400 and "response_format" in payload and ("response_format" in low or "json" in low):
+                    payload.pop("response_format")
+                    dropped_json = True
+                elif exc.code == 400 and "max_tokens" in payload and "max_tokens" in low:
+                    payload["max_completion_tokens"] = payload.pop("max_tokens")     # newer OpenAI models
+                else:
+                    raise
+                continue
+            if dropped_json:                         # remember only once the plain request worked
+                self._no_json_mode.add(payload["model"])
+            return data
+        raise LLMError(f"{payload['model']} rejected the request.")
+
+    @staticmethod
+    def _content(data: dict, model: str) -> str:
+        try:
+            return (data["choices"][0]["message"].get("content") or "").strip()
+        except (KeyError, IndexError, TypeError, AttributeError):
+            raise LLMError(f"{model} returned an answer JobPilot cannot read.") from None
+
+    def generate(self, prompt, *, model, system=None, want_json=False, max_tokens=None) -> str:
+        messages = ([{"role": "system", "content": system}] if system else []) + \
+                   [{"role": "user", "content": prompt}]
+        payload: dict = {"model": model, "messages": messages}
+        if max_tokens:
+            payload["max_tokens"] = max_tokens
+        if want_json and model not in self._no_json_mode:
+            payload["response_format"] = {"type": "json_object"}
+        text = self._content(self._chat(payload), model)
+        if not text:
+            # A reasoning model can spend its whole budget on thinking; ask once with a bigger one.
+            field = "max_completion_tokens" if "max_completion_tokens" in payload else "max_tokens"
+            payload.pop("max_tokens", None)
+            payload[field] = max((payload.get(field) or 0) * 4, 4096)
+            text = self._content(self._chat(payload), model)
+        if not text:
+            raise LLMError(f"{model} returned an empty answer.")
+        return text
+
+
+def _model_missing(detail) -> bool:
+    low = str(detail).lower()
+    return "model" in low and any(k in low for k in ("not found", "does not exist", "not_found", "unknown model",
+                                                       "not exist", "no such model"))
+
+
 class DemoProvider(Provider):
     """Offline, deterministic stand-in used for demos and end-to-end tests.
 
@@ -289,6 +611,7 @@ def register_provider(provider: Provider) -> None:
 
 
 register_provider(GeminiProvider())
+register_provider(OpenAICompatibleProvider())
 if os.environ.get("JOBPILOT_DEMO_LLM") == "1":
     register_provider(DemoProvider())
 
@@ -421,8 +744,9 @@ def check_models(provider: Provider | None = None) -> list[tuple[str, str, str]]
     provider = provider or active_provider()
     results = []
     for task in TASKS:
-        model = model_for(task, provider)
+        model = "(not chosen)"
         try:
+            model = model_for(task, provider)
             provider.generate("Reply with the single word: ok", model=model)
             results.append((task, model, ""))
         except Exception as exc:
