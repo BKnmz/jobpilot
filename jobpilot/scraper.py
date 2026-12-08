@@ -10,12 +10,21 @@ Flow:
   2. UI clicks "Ready to Scrape" → python scraper.py
      - Connects to the already-running Edge via CDP
      - Scrapes every open tab that looks like a job search results page
-     - Inserts new jobs into jobs.db
+     - LinkedIn: list pass over up to 3 result pages (no clicks, about 5 s a page) stores every card
+       as a 'listed' job, a free pre-rank (profile keywords + newer is better) picks the best N, and
+       only those are clicked to read the description; they become 'new' and can be scored.
+       Viewed or saved cards only get a small rank penalty. The Stop button drops a scrape.stop
+       file in HOME that is checked between jobs; scrape.lock (the PID) allows one run at a time.
+       Limits are per run: at most --top (max 40) detail reads over all tabs together.
 
 Usage:
-    python -m jobpilot.scraper --open       # open the browser (Step 1)
-    python -m jobpilot.scraper              # scrape open tabs (Step 2)
-    python -m jobpilot.scraper --diagnose   # inspect open tabs, write nothing
+    python -m jobpilot.scraper --open          # open the browser (Step 1)
+    python -m jobpilot.scraper                 # scrape open tabs, read the top 15 (Step 2)
+    python -m jobpilot.scraper --top 25        # read the best 25 jobs (max 40)
+    python -m jobpilot.scraper --list-only     # only list the jobs, read no descriptions
+    python -m jobpilot.scraper --ai-prerank    # rate titles with one AI call instead of keywords
+    python -m jobpilot.scraper --read-listed 15  # read the next 15 best jobs that are only listed
+    python -m jobpilot.scraper --diagnose      # inspect open tabs, write nothing
 """
 
 import argparse
@@ -23,6 +32,7 @@ import os
 import subprocess
 import sys
 import time
+from dataclasses import dataclass
 
 import requests
 from playwright.sync_api import sync_playwright
@@ -30,7 +40,7 @@ from playwright.sync_api import sync_playwright
 from urllib.parse import urlparse
 
 from . import linkedin as li
-from . import paths
+from . import db, paths, prerank, stopflag
 from .db import init_db, insert_job, get_active_searches, get_unopened_searches, mark_searches_opened, _connect
 
 # ---------------------------------------------------------------------------
@@ -76,14 +86,19 @@ FALLBACK_URLS = [
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _match_search(tab_url: str, searches: list) -> dict | None:
-    """Find the best matching search record for a tab URL by domain + path prefix."""
+def _match_search(tab_url: str, searches: list, strict: bool = False) -> dict | None:
+    """Find the best matching search record for a tab URL by domain + path prefix.
+
+    strict=True only accepts the same LinkedIn search (see linkedin.search_key: page, selected job,
+    tracking and the past-week filter do not count), never a guess by host or path."""
     tab = urlparse(tab_url)
     # Pass 0: same LinkedIn search (keywords, location, filters), whatever the layout or page
     if li.is_search_tab_url(tab_url):
         for s in searches:
             if li.is_search_tab_url(s["search_url"]) and li.search_key(s["search_url"]) == li.search_key(tab_url):
                 return s
+    if strict:
+        return None
     # Pass 1: exact path-prefix match
     for s in searches:
         s_parsed = urlparse(s["search_url"])
@@ -243,8 +258,11 @@ def open_browser():
 # Step 2 — Scrape open tabs
 # ---------------------------------------------------------------------------
 
-def scrape_open_tabs() -> tuple[int, int]:
-    """Connect to running Edge and scrape all open job search tabs."""
+def scrape_open_tabs(opts: "ScrapeOptions | None" = None) -> tuple[int, int]:
+    """Connect to running Edge and scrape all open job search tabs.
+
+    On LinkedIn: list pass, free pre-rank, then the descriptions of the best opts.top_n jobs."""
+    opts = opts or ScrapeOptions()
     if not _is_edge_running():
         print("Edge is not running with remote debugging.")
         print("Click 'Open Browser' first, then set up your searches.")
@@ -289,12 +307,16 @@ def scrape_open_tabs() -> tuple[int, int]:
                     print("  Skipping: LinkedIn asked for a login or security check earlier in this run.")
                     continue
                 try:
-                    a, s = _scrape_linkedin_tab(page, role_profile=role_profile, language=language, search_id=search_id)
+                    a, s = _scrape_linkedin_tab(page, role_profile=role_profile, language=language,
+                                                search_id=search_id, opts=opts)
                 except li.LinkedInBlocked as e:
                     linkedin_blocked = True
                     print(f"  Stopped: {e}")
                     print(li.BLOCK_MESSAGE)
                     continue
+                except ScrapeStopped as e:
+                    print(f"  {e}")
+                    break
                 total_added += a
                 total_skipped += s
 
@@ -314,16 +336,20 @@ def scrape_open_tabs() -> tuple[int, int]:
 # ---------------------------------------------------------------------------
 # Selectors and JS readers live in linkedin.py (new AI search layout first, old layout as fallback).
 
-def _settle(page, pause: float = 2.0) -> None:
-    """Wait for the page to finish loading (LinkedIn redirects and renders late)."""
+def _settle(page, pause: float = 2.0, idle: bool = True) -> None:
+    """Wait for the page to finish loading (LinkedIn redirects and renders late).
+
+    idle=False skips the network-idle wait: LinkedIn never goes idle, so it only costs 10 s. Use it
+    where the caller waits for the content itself (result cards, job description)."""
     try:
         page.wait_for_load_state("domcontentloaded", timeout=15_000)
     except Exception:
         pass
-    try:
-        page.wait_for_load_state("networkidle", timeout=10_000)
-    except Exception:
-        pass
+    if idle:
+        try:
+            page.wait_for_load_state("networkidle", timeout=10_000)
+        except Exception:
+            pass
     time.sleep(pause)
 
 
@@ -342,13 +368,24 @@ def _retry_once(page, fn):
         raise
 
 
-def _goto_checked(page, guard, url: str) -> None:
+def _goto_checked(page, guard, url: str, idle: bool = True) -> None:
     """Navigate the tab, then look for 429/999 and login/checkpoint pages."""
     resp = _retry_once(page, lambda: page.goto(url, wait_until="domcontentloaded", timeout=25_000))
     if resp is not None and li.is_blocking_status(resp.status):
         raise li.LinkedInBlocked(f"HTTP {resp.status} from linkedin.com")
-    _settle(page, 1.5)
+    _settle(page, 1.5, idle=idle)
     guard.check()
+
+
+def _read_view_page_waiting(page) -> dict:
+    """read_view_page, retried for up to 8 s until the title and description have rendered."""
+    data = li.read_view_page(page)
+    for _ in range(16):
+        if data["title"] and data["description"]:
+            break
+        time.sleep(0.5)
+        data = li.read_view_page(page)
+    return data
 
 
 def _viewport_size(page) -> tuple[int, int]:
@@ -371,27 +408,6 @@ def _list_center(page) -> tuple[float, float]:
     return max(200, w // 4), h // 2
 
 
-def _collect_card_ids(page, max_rounds: int = 8) -> list[str]:
-    """Wheel-scroll the results list and collect the job ids of all cards (about 25 per page)."""
-    ids: list[str] = []
-    page.mouse.move(*_list_center(page))
-    stable = 0
-    for i in range(max_rounds):
-        before = len(ids)
-        for jid in page.evaluate(li.JS_CARD_IDS, li.CARD_ID_PREFIX):
-            if jid not in ids:
-                ids.append(jid)
-        print(f"  Scroll {i+1}: {len(ids)} job ID(s)")
-        stable = stable + 1 if len(ids) == before else 0
-        if (ids and stable >= 2) or (not ids and i >= 2):
-            break
-        for _ in range(3):
-            page.mouse.wheel(0, 500)
-            time.sleep(0.3)
-        time.sleep(1.5)
-    return ids
-
-
 def _read_card(page, job_id: str) -> dict | None:
     """Click the card of job_id and read the right-hand pane; None if the pane does not show it."""
     card = page.locator(li.card_selector(job_id)).first
@@ -406,87 +422,224 @@ def _read_card(page, job_id: str) -> dict | None:
     return None
 
 
-def _scrape_new_layout(page, guard, search_url, role_profile, language, search_id=None) -> tuple[int, int, int]:
-    """Strategy C: AI search layout. Cards carry the job id in componentkey; click each card and
-    read the pane, fall back to /jobs/view/<id>/. Returns (added, skipped, found)."""
-    print("  Strategy C: new search layout (job ids from card componentkey)")
-    added = skipped = 0
-    seen: set[str] = set()
-    failures = 0
-    base_start = li.get_start(search_url)
-    left_search = False
+class ScrapeStopped(Exception):
+    """The Stop button was pressed (see stopflag). Work done so far is kept."""
 
-    for n in range(li.MAX_RESULT_PAGES):
-        if n:
-            time.sleep(li.pause())
-            _goto_checked(page, guard, li.with_start(search_url, base_start + n * li.PAGE_SIZE))
-            left_search = True
-        ids = _retry_once(page, lambda: _collect_card_ids(page))
-        guard.check()
-        new_ids = [j for j in ids if j not in seen]
-        seen.update(ids)
-        print(f"  Page {n+1}: {len(ids)} cards")
-        if not ids:
+
+def _check_stop() -> None:
+    if stopflag.stop_requested():
+        raise ScrapeStopped("Stopped: you pressed Stop. Jobs read so far are kept.")
+
+
+@dataclass
+class ScrapeOptions:
+    """What a LinkedIn run does after the list pass."""
+    top_n: int = 15              # read the description of the best N new jobs; 0 = list pass only
+    ai_prerank: bool = False     # rate the titles with ONE AI call instead of the keyword match
+
+
+STATS = {"listed": 0, "read": 0, "attempts": 0}   # this run (one process): jobs listed, read, reads tried
+# attempts is the per-RUN budget of detail reads, shared by all tabs (see _reads_left)
+
+
+def _reads_left(opts) -> int:
+    """Detail reads still allowed in this run: at most opts.top_n and never more than MAX_NEW_JOBS,
+    counted over all tabs together."""
+    return max(0, min(opts.top_n, li.MAX_NEW_JOBS) - STATS["attempts"])
+
+
+def _read_result_cards(page) -> list[dict]:
+    """Parsed cards of the loaded result page. All 25 normally render at once, so wait for them to
+    fill in and wheel-scroll only when fewer than a full page show up."""
+    page.mouse.move(*_list_center(page))
+    cards: list[dict] = []
+    stable = 0
+    for _ in range(30):                                  # up to about 15 s
+        current = li.read_cards(page)
+        filled = bool(current) and all(c["title"] for c in current)
+        stable = stable + 1 if filled and len(current) == len(cards) else 0
+        cards = current
+        if filled and (len(cards) >= li.PAGE_SIZE or stable >= 3):
             break
-
-        fallback: list[str] = []
-        for k, jid in enumerate(new_ids):
-            if _already_exists(li.view_url(jid)):
-                skipped += 1
-                continue
-            if added + len(fallback) >= li.MAX_NEW_JOBS:
-                print(f"  Reached the limit of {li.MAX_NEW_JOBS} new jobs per run.")
+        time.sleep(0.5)
+    if 0 < len(cards) < li.PAGE_SIZE:                    # a short page: it may be a lazy list
+        for _ in range(3):
+            known = {c["job_id"] for c in cards}
+            for _ in range(3):
+                page.mouse.wheel(0, 500)
+                time.sleep(0.3)
+            time.sleep(1.0)
+            cards += [c for c in li.read_cards(page) if c["job_id"] not in known]
+            if len(cards) == len(known):
                 break
+    return cards
+
+
+def _list_pass(page, guard, search_url, role_profile, language, search_id, opts):
+    """Read the cards of up to MAX_RESULT_PAGES result pages (no clicks) and store each new one
+    as a 'listed' job, then pre-rank the new ones. Returns (new cards, number already known,
+    page start by job id, rank by job id, cards seen)."""
+    new_cards: list[dict] = []
+    page_start: dict[str, int] = {}
+    seen: set[str] = set()
+    known = 0
+    base_start = li.get_start(search_url)
+    ranks: dict[str, float] = {}
+    finished = False
+    try:
+        for n in range(li.MAX_RESULT_PAGES):
+            _check_stop()
+            print(f"Listing page {n + 1}/{li.MAX_RESULT_PAGES}", flush=True)
+            start = base_start + n * li.PAGE_SIZE
+            if n:
+                time.sleep(li.pause())
+                _check_stop()                                 # Stop pressed during the pause
+                _goto_checked(page, guard, li.with_start(search_url, start), idle=False)
+            cards = _retry_once(page, lambda: _read_result_cards(page))
+            guard.check()
+            fresh = 0
+            for c in cards:
+                if c["job_id"] in seen:
+                    continue
+                seen.add(c["job_id"])
+                if db.insert_listed_job(c["title"], c["company"], c["location"], li.view_url(c["job_id"]),
+                                        role_profile=role_profile, language=language, search_id=search_id,
+                                        posted_days=c["posted_days"], card_flags=c["flags"]):
+                    new_cards.append(c)
+                    page_start[c["job_id"]] = start
+                    fresh += 1
+                else:
+                    known += 1
+            print(f"  Page {n + 1}: {len(cards)} cards, {fresh} new", flush=True)
+            if not cards:
+                break
+        finished = True
+    finally:
+        # Stop, block or error: the rows already stored are still counted and ranked (keywords only,
+        # an interrupted run does not spend an AI call).
+        STATS["listed"] += len(new_cards)
+        if new_cards:
+            profiles = db.get_role_profiles()
+            ai = prerank.ai_title_scores(new_cards, profiles) if opts.ai_prerank and finished else None
+            ranks = prerank.rank_cards(new_cards, profiles, ai)
+            for job_id, rank in ranks.items():
+                db.set_prerank(li.view_url(job_id), rank)
+    return new_cards, known, page_start, ranks, len(seen)
+
+
+def _read_details(page, guard, search_url, jobs, page_start=None) -> int:
+    """Fill in the description of listed jobs, best first. jobs: [(job_id, source_url)] in rank order.
+
+    Cards are clicked in place on their result page (page_start: which page each is on; without it
+    every result page is tried); jobs that cannot be clicked get their /jobs/view/<id>/ page opened.
+    Pauses 2-5 s between jobs, stops after 3 failures in a row. Returns how many were read."""
+    total, attempted, read, failures = len(jobs), 0, 0, 0
+    pending = list(jobs)
+    tried: set[str] = set()
+    fallback: list[tuple[str, str]] = []
+    left_search = False
+    starts = sorted({page_start[j] for j, _ in jobs if j in (page_start or {})}) if page_start else \
+        [li.get_start(search_url) + n * li.PAGE_SIZE for n in range(li.MAX_RESULT_PAGES)]
+    here = li.get_start(page.url)
+    starts.sort(key=lambda x: (x != here, x))             # the page that is open first: no extra load
+
+    for start in starts:
+        if not pending:
+            break
+        if start != li.get_start(page.url):
+            _check_stop()
+            time.sleep(li.pause())
+            _check_stop()
+            _goto_checked(page, guard, li.with_start(search_url, start), idle=False)
+            left_search = True
+        _retry_once(page, lambda: _read_result_cards(page))
+        on_page = set(_retry_once(page, lambda: page.evaluate(li.JS_CARD_IDS, li.CARD_ID_PREFIX)))
+        todo = [(j, u) for j, u in pending if j in on_page]
+        pending = [(j, u) for j, u in pending if j not in on_page]
+        for k, (jid, url) in enumerate(todo):
+            _check_stop()
+            if STATS["attempts"] >= li.MAX_NEW_JOBS:
+                print(f"  Reached the limit of {li.MAX_NEW_JOBS} detail reads per run.")
+                return read
+            attempted += 1
+            STATS["attempts"] += 1
+            tried.add(jid)
+            print(f"Reading {attempted}/{total}", flush=True)
             data = None
             try:
                 data = _read_card(page, jid)
-            except Exception as e:
-                print(f"  Warning: card {jid} — {str(e).splitlines()[0]}")
-            if data:
-                insert_job(data["title"], data["company"], data["location"], data["description"],
-                           li.view_url(jid), role_profile=role_profile, language=language, search_id=search_id)
-                added += 1
-                failures = 0
-                print(f"  + {data['title']} @ {data['company']}")
-            else:
-                fallback.append(jid)
-            guard.check(deep=(k % 5 == 4))
-            time.sleep(li.pause())
-
-        for jid in fallback:
-            if failures >= li.MAX_FAILURES_IN_ROW:
-                break
-            left_search = True
-            try:
-                _goto_checked(page, guard, li.view_url(jid))
-                data = li.read_view_page(page)
             except li.LinkedInBlocked:
                 raise
             except Exception as e:
-                print(f"  Warning: {jid} — {str(e).splitlines()[0]}")
-                data = None
-            if data and data["title"]:
-                insert_job(data["title"], data["company"], data["location"], data["description"],
-                           li.view_url(jid), role_profile=role_profile, language=language, search_id=search_id)
-                added += 1
+                print(f"  Warning: card {jid} - {str(e).splitlines()[0]}")
+            if data and db.complete_listed_job(url, data["description"]):
+                read += 1
+                STATS["read"] += 1
                 failures = 0
-                print(f"  + {data['title']} @ {data['company']}")
+                print(f"  + {data['title']} @ {data['company']}", flush=True)
             else:
-                failures += 1
+                fallback.append((jid, url))
+            guard.check(deep=(k % 5 == 4))
             time.sleep(li.pause())
 
+    fallback += pending                                   # not found on any result page
+    for jid, url in fallback:
         if failures >= li.MAX_FAILURES_IN_ROW:
-            print(f"  Stopping this tab: {li.MAX_FAILURES_IN_ROW} jobs in a row could not be read.")
             break
-        if added >= li.MAX_NEW_JOBS:
-            break
+        _check_stop()
+        if jid not in tried:                              # never clicked: this is its first attempt
+            if STATS["attempts"] >= li.MAX_NEW_JOBS:
+                break
+            attempted += 1
+            STATS["attempts"] += 1
+            print(f"Reading {attempted}/{total}", flush=True)
+        left_search = True
+        data = None
+        try:
+            _goto_checked(page, guard, li.view_url(jid), idle=False)
+            data = _read_view_page_waiting(page)
+        except li.LinkedInBlocked:
+            raise
+        except Exception as e:
+            print(f"  Warning: {jid} - {str(e).splitlines()[0]}")
+        if data and data["title"] and data["description"] and db.complete_listed_job(url, data["description"]):
+            read += 1
+            STATS["read"] += 1
+            failures = 0
+            print(f"  + {data['title']} @ {data['company']}", flush=True)
+        else:
+            failures += 1
+        time.sleep(li.pause())
+    if failures >= li.MAX_FAILURES_IN_ROW:
+        print(f"  Stopping this tab: {li.MAX_FAILURES_IN_ROW} jobs in a row could not be read.")
 
     if left_search:
         try:
             page.goto(search_url, wait_until="domcontentloaded", timeout=15_000)
         except Exception:
             pass
-    return added, skipped, len(seen)
+    return read
+
+
+def _scrape_new_layout(page, guard, search_url, role_profile, language, search_id=None,
+                       opts=None) -> tuple[int, int, int]:
+    """Strategy C: AI search layout. List pass: read the cards of up to 3 result pages without
+    clicking (title, company, location, age, flags; job id from the card's componentkey) and store
+    them as 'listed'. Pre-rank them for free, then click the best `opts.top_n` cards in place and
+    read their descriptions (fallback: /jobs/view/<id>/); those jobs become 'new'.
+    Returns (read, already known, cards seen)."""
+    opts = opts or ScrapeOptions()
+    print("  Strategy C: new search layout (list pass, pre-rank, details for the top jobs)")
+    new_cards, known, page_start, ranks, seen = _list_pass(page, guard, search_url, role_profile,
+                                                           language, search_id, opts)
+    added = 0
+    budget = _reads_left(opts)
+    if new_cards and budget:
+        best = sorted(new_cards, key=lambda c: -ranks[c["job_id"]])[:budget]
+        print(f"  Reading the descriptions of the top {len(best)} of {len(new_cards)} new jobs.", flush=True)
+        added = _read_details(page, guard, search_url, [(c["job_id"], li.view_url(c["job_id"])) for c in best],
+                              page_start)
+    return added, known, seen
 
 
 def _scrape_legacy_cards(page, cards, role_profile, language, search_id=None) -> tuple[int, int, int]:
@@ -503,6 +656,9 @@ def _scrape_legacy_cards(page, cards, role_profile, language, search_id=None) ->
     print(f"  After scroll: {len(cards)} cards")
 
     for card in cards:
+        if STATS["read"] >= li.MAX_NEW_JOBS:                  # the limit is per run, not per tab
+            print(f"  Reached the limit of {li.MAX_NEW_JOBS} jobs per run.")
+            break
         try:
             # Extract job ID → build canonical /jobs/view/ URL
             job_id = (
@@ -561,6 +717,7 @@ def _scrape_legacy_cards(page, cards, role_profile, language, search_id=None) ->
             insert_job(title, company, location, jd_text, job_url,
                        role_profile=role_profile, language=language, search_id=search_id)
             added += 1
+            STATS["read"] += 1
             print(f"  + {title} @ {company}")
 
         except Exception as e:
@@ -602,7 +759,7 @@ def _scrape_by_ids(page, guard, search_url, role_profile, language, search_id=No
     print(f"  Collected {len(job_ids)} unique job ID(s)")
     failures = 0
     for jid in job_ids:
-        if added >= li.MAX_NEW_JOBS or failures >= li.MAX_FAILURES_IN_ROW:
+        if STATS["read"] >= li.MAX_NEW_JOBS or failures >= li.MAX_FAILURES_IN_ROW:
             break
         job_url = li.view_url(jid)
         try:
@@ -617,6 +774,7 @@ def _scrape_by_ids(page, guard, search_url, role_profile, language, search_id=No
             insert_job(data["title"], data["company"], data["location"], data["description"],
                        job_url, role_profile=role_profile, language=language, search_id=search_id)
             added += 1
+            STATS["read"] += 1
             failures = 0
             print(f"  + {data['title']} @ {data['company']}")
             time.sleep(li.pause())
@@ -632,10 +790,11 @@ def _scrape_by_ids(page, guard, search_url, role_profile, language, search_id=No
     return added, skipped, len(job_ids)
 
 
-def _scrape_linkedin_tab(page, role_profile=None, language=None, search_id=None) -> tuple[int, int]:
+def _scrape_linkedin_tab(page, role_profile=None, language=None, search_id=None, opts=None) -> tuple[int, int]:
     """
     Scrape a LinkedIn job search tab.
-    Strategy C (new AI search layout): job ids from card componentkey, click each card, read the pane.
+    Strategy C (new AI search layout): list pass over the cards (no clicks), free pre-rank, then
+    click the best opts.top_n cards in place to read their descriptions.
     Strategy A (old layout, fast): cards in DOM — click each to load detail panel, read JD in-place.
     Strategy B (fallback): scroll panel to collect job IDs, visit each page individually.
     Raises li.LinkedInBlocked when LinkedIn shows a login, security check or rate limit.
@@ -645,7 +804,8 @@ def _scrape_linkedin_tab(page, role_profile=None, language=None, search_id=None)
     guard = li.BlockGuard(page)
 
     try:
-        _settle(page)       # LinkedIn may still be redirecting /jobs/search/ -> /jobs/search-results/
+        # LinkedIn may still be redirecting /jobs/search/ -> /jobs/search-results/
+        _settle(page, idle=False)
         guard.check()
         search_url = page.url
 
@@ -654,7 +814,8 @@ def _scrape_linkedin_tab(page, role_profile=None, language=None, search_id=None)
                   or _retry_once(page, lambda: page.locator(li.LIST_SELECTOR).count()) > 0)
 
         if is_new:
-            added, skipped, found = _scrape_new_layout(page, guard, search_url, role_profile, language, search_id)
+            added, skipped, found = _scrape_new_layout(page, guard, search_url, role_profile, language,
+                                                       search_id, opts)
         else:
             cards = []
             for sel in li.LEGACY_CARD_SELECTORS:
@@ -667,7 +828,7 @@ def _scrape_linkedin_tab(page, role_profile=None, language=None, search_id=None)
             else:
                 added, skipped, found = _scrape_by_ids(page, guard, search_url, role_profile, language, search_id)
 
-    except li.LinkedInBlocked:
+    except (li.LinkedInBlocked, ScrapeStopped):
         print(f"  {added} added, {skipped} skipped")
         raise
     except Exception as e:
@@ -676,7 +837,7 @@ def _scrape_linkedin_tab(page, role_profile=None, language=None, search_id=None)
         guard.close()
 
     print(f"  {added} added, {skipped} skipped")
-    if added == 0:
+    if added == 0 and not (opts and opts.top_n == 0):
         if skipped > 0:
             print(f"  0 new jobs: all {skipped} job(s) on this tab are already in the database. "
                   "Next step: change the search or filters, or scrape a different tab.")
@@ -753,6 +914,7 @@ def _scrape_stepstone_tab(page, role_profile=None, language=None, search_id=None
                 insert_job(title, company, location, jd_text, job_url,
                            role_profile=role_profile, language=language, search_id=search_id)
                 added += 1
+                STATS["read"] += 1
                 print(f"  + {title} @ {company}")
             except Exception as e:
                 print(f"  Warning: could not get JD for {title} — {e}")
@@ -765,6 +927,97 @@ def _scrape_stepstone_tab(page, role_profile=None, language=None, search_id=None
 
     print(f"  {added} added, {skipped} skipped")
     return added, skipped
+
+
+# ---------------------------------------------------------------------------
+# Read more of the listed jobs
+# ---------------------------------------------------------------------------
+
+def open_search_ids() -> set[int]:
+    """Ids of the active searches that are open in the browser right now (for the Scrape page).
+    Empty when the browser is not running. Only looks at the tab URLs; nothing is loaded."""
+    if not _is_edge_running():
+        return set()
+    active = get_active_searches()
+    ids: set[int] = set()
+    try:
+        with sync_playwright() as pw:
+            browser = pw.chromium.connect_over_cdp(CDP_URL)
+            for ctx in browser.contexts:
+                for page in ctx.pages:
+                    if page.is_closed() or not li.is_search_tab_url(page.url):
+                        continue
+                    search = _match_search(page.url, active, strict=True)
+                    if search:
+                        ids.add(search["id"])
+    except Exception:
+        return set()
+    return ids
+
+
+def _next_unread(per_search: dict[int, list[dict]], n: int) -> list[dict]:
+    """n jobs, taking the best of each search in turn: ranks are only comparable inside a search."""
+    queues = [list(rows) for rows in per_search.values()]
+    picked: list[dict] = []
+    while len(picked) < n and any(queues):
+        for q in queues:
+            if q and len(picked) < n:
+                picked.append(q.pop(0))
+    return picked
+
+
+def read_listed_jobs(n: int) -> int:
+    """Read the descriptions of the next n best unread listed jobs (the "Read details for next N"
+    button). Only jobs of an active search that is open in a tab right now are read, each in the tab
+    of its own search. Returns how many were read."""
+    n = max(0, min(n, li.MAX_NEW_JOBS))
+    if not db.get_unread_listed():
+        print("No listed jobs are waiting to be read.")
+        return 0
+    if not _is_edge_running():
+        print("Edge is not running with remote debugging.")
+        print("Click 'Open Browser' first, then set up your searches.")
+        return 0
+    active = get_active_searches()
+    total = 0
+    with sync_playwright() as pw:
+        browser = pw.chromium.connect_over_cdp(CDP_URL)
+        tabs: dict[int, object] = {}
+        for ctx in browser.contexts:
+            for page in ctx.pages:
+                if page.is_closed() or not li.is_search_tab_url(page.url):
+                    continue
+                search = _match_search(page.url, active, strict=True)
+                if search and search["id"] not in tabs:
+                    tabs[search["id"]] = page
+        per_search = {sid: db.get_unread_listed([sid]) for sid in tabs}
+        wanted = _next_unread({sid: rows for sid, rows in per_search.items() if rows}, n)
+        if not wanted:
+            print("None of the listed jobs belong to a search that is open in the browser. "
+                  "Click 'Open Browser', then try again.")
+            return 0
+        by_search: dict[int, list[dict]] = {}
+        for job in wanted:
+            by_search.setdefault(job["search_id"], []).append(job)
+        for sid, jobs in by_search.items():
+            page = tabs[sid]
+            print(f"\nTab: {page.url[:80]}")
+            guard = li.BlockGuard(page)
+            try:
+                _settle(page, idle=False)
+                guard.check()
+                total += _read_details(page, guard, page.url,
+                                       [(li.job_id_from_url(j["source_url"]), j["source_url"]) for j in jobs])
+            except li.LinkedInBlocked as e:
+                print(f"  Stopped: {e}")
+                print(li.BLOCK_MESSAGE)
+                break
+            except ScrapeStopped as e:
+                print(f"  {e}")
+                break
+            finally:
+                guard.close()
+    return total
 
 
 # ---------------------------------------------------------------------------
@@ -881,6 +1134,15 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--open",     action="store_true", help="Open the browser (Step 1)")
     parser.add_argument("--diagnose", action="store_true", help="Diagnose open tabs without scraping")
+    parser.add_argument("--top", type=int, default=15, metavar="N",
+                        help=f"Read the descriptions of the best N new jobs after the list pass "
+                             f"(default 15, max {li.MAX_NEW_JOBS})")
+    parser.add_argument("--list-only", action="store_true",
+                        help="Only list the jobs (title, company, location, age); read no descriptions")
+    parser.add_argument("--ai-prerank", action="store_true",
+                        help="Rate the listed titles with ONE AI call instead of the keyword match")
+    parser.add_argument("--read-listed", type=int, metavar="N",
+                        help="Read the descriptions of the next N best listed jobs that are still unread")
     args = parser.parse_args()
 
     init_db()
@@ -893,9 +1155,25 @@ def main():
         diagnose()
         return
 
-    # Step 2 — scrape
-    added, skipped = scrape_open_tabs()
-    print(f"\nDone — {added} new jobs added, {skipped} duplicates skipped.")
+    if not stopflag.acquire_lock():
+        print(f"Another scrape is already running (process {stopflag.lock_holder()}). "
+              "Wait for it to finish, or press Stop on the Scrape page.")
+        sys.exit(1)
+    try:
+        if args.read_listed is not None:
+            read_listed_jobs(args.read_listed)
+            list_only = False
+        else:
+            opts = ScrapeOptions(top_n=0 if args.list_only else max(0, args.top), ai_prerank=args.ai_prerank)
+            _, skipped = scrape_open_tabs(opts)
+            list_only = opts.top_n == 0
+            print(f"\nDone — {STATS['read']} new jobs added, {skipped} duplicates skipped.")
+        # One line the Scrape page reads: how many jobs were listed and read in this run.
+        print(f"Result: listed={STATS['listed']} read={STATS['read']} unread={len(db.get_unread_listed())}"
+              f"{' list_only=1' if list_only else ''}")
+    finally:
+        stopflag.clear_stop()
+        stopflag.release_lock()
 
 
 if __name__ == "__main__":

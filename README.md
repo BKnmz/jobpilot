@@ -104,7 +104,7 @@ jobpilot/
 │   ├── db.py                  ← SQLite storage and helpers
 │   ├── llm.py                 ← all AI calls, pluggable providers
 │   ├── languages.py           ← English / German / Turkish / Spanish conventions
-│   ├── scraper.py             ← browser scraper (no AI calls)
+│   ├── scraper.py             ← browser scraper (no AI calls unless you tick AI pre-rank)
 │   ├── generator.py           ← markdown → .docx
 │   ├── apply.py               ← form filler that stops before Submit
 │   ├── cert_reader.py         ← import certificates from PDFs
@@ -128,6 +128,8 @@ python -m jobpilot.pipeline.health --models     # health check, list usable mode
 python -m jobpilot.pipeline.score --limit 5     # score new jobs
 python -m jobpilot.pipeline.base_cvs --profiles 1:en 2:de
 python -m jobpilot.pipeline.tailor --job-id 5 --lang tr
+python -m jobpilot.scraper --top 15             # list 3 result pages, read the best 15 jobs
+python -m jobpilot.scraper --list-only          # only list jobs (title, company, age), read no descriptions
 python -m jobpilot.scraper --diagnose           # inspect open tabs without writing
 python -m pytest                                # run the tests
 ```

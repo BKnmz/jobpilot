@@ -112,7 +112,8 @@ def test_search_key_ignores_layout_page_and_selection():
     b = "https://www.linkedin.com/jobs/search-results/?currentJobId=9&keywords=AI&geoId=1&distance=25&start=25"
     c = "https://www.linkedin.com/jobs/search-results?skipRedirect=true&distance=25&geoId=1&keywords=AI&lipi=x"
     assert li.search_key(a) == li.search_key(b) == li.search_key(c)
-    assert li.search_key(a) != li.search_key(a + "&f_TPR=r86400")
+    assert li.search_key(a) == li.search_key(a + "&f_TPR=r604800&trk=x&refId=y")     # past-week filter and tracking do not matter
+    assert li.search_key(a) != li.search_key(a + "&f_WT=2")                         # another filter is another search
     assert li.search_key(a) != li.search_key(a.replace("keywords=AI", "keywords=data"))
 
 
@@ -130,3 +131,83 @@ def test_selector_helpers():
     assert li.view_url("42") == "https://www.linkedin.com/jobs/view/42/"
     assert li.CARD_SELECTORS[0] == li.NEW_CARD_SELECTOR
     assert li.LEGACY_CARD_SELECTORS[0] == "li[data-occludable-job-id]"
+
+
+# --- card parsing (list pass) -------------------------------------------------
+
+@pytest.mark.parametrize("text, days", [
+    ("5 days ago", 5), ("1 day ago", 1), ("2 weeks ago", 14), ("1 week ago", 7), ("3 months ago", 90),
+    ("1 month ago", 30), ("1 year ago", 365), ("4 hours ago", 0), ("30 minutes ago", 0), ("Just now", 0),
+    ("vor 2 Tagen", 2), ("vor 1 Woche", 7), ("vor 3 Wochen", 21), ("vor 1 Monat", 30), ("vor 5 Stunden", 0),
+    ("5 gün önce", 5), ("2 hafta önce", 14), ("1 ay önce", 30), ("3 saat önce", 0),
+    ("hace 2 días", 2), ("hace 1 semana", 7), ("hace 2 meses", 60), ("hace 3 horas", 0),
+    ("Posted 6 days ago", 6),
+])
+def test_parse_age_days(text, days):
+    assert li.parse_age_days(text) == days
+
+
+@pytest.mark.parametrize("text", ["", "Viewed", "Promoted", "yesterday-ish", None])
+def test_parse_age_days_unknown_is_none(text):
+    assert li.parse_age_days(text) is None
+
+
+def _p(text, *spans):
+    return {"text": text, "spans": [{"text": t, "hidden": h} for t, h in spans]}
+
+
+def _raw(job_id, *tail, title="Test Role"):
+    return {"id": job_id, "ps": [
+        _p(title, ("", False), (title, True)), _p("Example GmbH"), _p("Berlin (Hybrid)"), *tail]}
+
+
+def test_parse_card_reads_by_structure_not_line_order():
+    age = _p("Posted 2 weeks ago\n2 weeks ago", ("Posted 2 weeks ago", False), ("2 weeks ago", True))
+    card = li.parse_card(_raw("7", _p("12 company alumni work here", ("12 company alumni work here", False)),
+                              age, _p("·"), _p("Promoted"), _p("·"), _p("Easy Apply")))
+    assert card == {"job_id": "7", "title": "Test Role", "company": "Example GmbH", "location": "Berlin (Hybrid)",
+                    "age_text": "2 weeks ago", "posted_days": 14, "flags": ["promoted", "easy_apply"]}
+
+
+def test_parse_card_salary_line_is_not_the_age_and_viewed_replaces_the_age():
+    card = li.parse_card(_raw("8", _p("48K EUR/yr - 60K EUR/yr", ("48K EUR/yr - 60K EUR/yr", False)),
+                              _p("Viewed"), _p("·"), _p("Be an early applicant")))
+    assert card["posted_days"] is None and card["age_text"] == "" and card["flags"] == ["viewed"]
+
+
+def test_parse_card_strips_the_verified_suffix_when_there_is_no_clean_span():
+    raw = {"id": "9", "ps": [_p("Test Role (Verified job)", ("Test Role (Verified job)", False)),
+                             _p("Acme"), _p("Ulm")]}
+    assert li.parse_card(raw)["title"] == "Test Role"
+
+
+@pytest.mark.parametrize("flag_text, flag", [
+    ("Saved", "saved"), ("Gespeichert", "saved"), ("Viewed", "viewed"), ("Angesehen", "viewed"),
+    ("Gesponsert", "promoted"), ("Sponsorlu", "promoted"), ("Reposted 1 day ago", "reposted"),
+    ("Einfach bewerben", "easy_apply"),
+])
+def test_parse_card_flags_in_other_languages(flag_text, flag):
+    assert li.parse_card(_raw("1", _p(flag_text)))["flags"] == [flag]
+
+
+def test_parse_card_with_too_few_paragraphs_is_empty():
+    card = li.parse_card({"id": "5", "ps": [_p("Only title")]})
+    assert card["job_id"] == "5" and card["title"] == "" and card["flags"] == []
+
+
+def test_job_id_from_url():
+    assert li.job_id_from_url("https://www.linkedin.com/jobs/view/12345/?x=1") == "12345"
+    assert li.job_id_from_url("https://example.com/a") == ""
+
+
+# --- past week filter -----------------------------------------------------------
+
+def test_past_week_filter_is_set_and_removed_and_keeps_other_params():
+    url = "https://www.linkedin.com/jobs/search-results/?keywords=AI&geoId=106523486&distance=25"
+    on = li.with_past_week(url, True)
+    assert li.is_past_week(on) and not li.is_past_week(url)
+    assert "f_TPR=r604800" in on and "keywords=AI" in on and "geoId=106523486" in on and "distance=25" in on
+    assert li.with_past_week(on, True).count("f_TPR") == 1                       # not added twice
+    assert li.with_past_week(on, False) == url
+    assert li.with_past_week(url + "&f_TPR=r86400", True).count("f_TPR") == 1    # another period is replaced
+    assert li.with_past_week(url + "&f_TPR=r86400", True).endswith("f_TPR=r604800")

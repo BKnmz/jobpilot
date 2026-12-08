@@ -2,6 +2,7 @@
 import base64
 import html
 import os
+import re
 import subprocess
 import sys
 from functools import lru_cache
@@ -9,7 +10,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from .. import db, launcher, llm, paths
+from .. import db, launcher, llm, paths, stopflag
 
 LOGO_PATH = paths.PKG_DIR / "assets" / "logo.png"
 
@@ -116,7 +117,7 @@ def step_states(status: list[dict], counts: dict) -> list[dict]:
         "setup": all(ok.get(k, False) for k in ("ai_key", "master_cv", "role_profile")),
         "searches": ok.get("search", False),
         "scrape": total > 0,
-        "review": total - counts.get("new", 0) > 0,
+        "review": total - counts.get("new", 0) - counts.get("listed", 0) > 0,
         "approved": counts.get("approved", 0) + counts.get("applied", 0) > 0,
     }
     steps, current_set = [], False
@@ -168,7 +169,7 @@ CSS = """
 html, body, [class*="css"] { font-family: 'Inter', sans-serif; }
 
 .brand-header {
-    background: linear-gradient(135deg, #9B7BD4 0%, #6E4BB8 100%);
+    background: linear-gradient(135deg, #534DBB 0%, #341F6E 55%, #743095 100%);
     border-radius: 14px; padding: 22px 32px; margin-bottom: 1.4rem;
     display: flex; align-items: center; gap: 18px;
 }
@@ -186,8 +187,8 @@ html, body, [class*="css"] { font-family: 'Inter', sans-serif; }
     background:#f8fafc; border:1px solid #e2e8f0; color:#64748b;
 }
 .stepper .st-done    { background:#f0fdf4; border-color:#bbf7d0; color:#166534; }
-.stepper .st-current { background:#f5f0ff; border-color:#9B7BD4; color:#4c2e8f; font-weight:600; }
-.stepper .st-viewing { box-shadow: inset 0 -3px 0 #6E4BB8; }
+.stepper .st-current { background:#f5f0ff; border-color:#7E5BBE; color:#4c2e8f; font-weight:600; }
+.stepper .st-viewing { box-shadow: inset 0 -3px 0 #523296; }
 .stepper-todo { color:#64748b; font-size:.85rem; margin:0 0 1.1rem; }
 .page-intro { color:#475569; font-size:1rem; margin:0 0 1rem; }
 
@@ -196,7 +197,7 @@ html, body, [class*="css"] { font-family: 'Inter', sans-serif; }
     background:#f1f5f9; border:1px solid #e2e8f0; border-radius:8px;
     padding:10px 18px; flex:1; min-width:110px; text-align:center;
 }
-.stat-pill .sp-val { font-size:1.6rem; font-weight:700; color:#6E4BB8; line-height:1; }
+.stat-pill .sp-val { font-size:1.6rem; font-weight:700; color:#523296; line-height:1; }
 .stat-pill .sp-lbl { font-size:0.72rem; color:#64748b; margin-top:2px; text-transform:uppercase; letter-spacing:.5px; }
 
 .score-badge {
@@ -209,11 +210,11 @@ html, body, [class*="css"] { font-family: 'Inter', sans-serif; }
 
 .section-heading {
     font-size:1.05rem; font-weight:600; color:#1e293b;
-    border-left:4px solid #9B7BD4; padding-left:10px; margin:1.2rem 0 0.6rem;
+    border-left:4px solid #7E5BBE; padding-left:10px; margin:1.2rem 0 0.6rem;
 }
 
 .step-box { background:#f5f0ff; border:1px solid #ddd0f5; border-radius:8px; padding:14px 18px; margin-bottom:12px; }
-.step-num { font-size:0.75rem; font-weight:700; color:#6E4BB8; text-transform:uppercase; letter-spacing:.6px; }
+.step-num { font-size:0.75rem; font-weight:700; color:#523296; text-transform:uppercase; letter-spacing:.6px; }
 .step-title { font-size:1rem; font-weight:600; color:#3b2670; margin:2px 0 4px; }
 .step-desc  { font-size:0.85rem; color:#475569; }
 
@@ -224,7 +225,7 @@ html, body, [class*="css"] { font-family: 'Inter', sans-serif; }
 .kw-hit  { background:#dcfce7; color:#166534; }
 .kw-miss { background:#fee2e2; color:#991b1b; }
 .jp-footer { color:#64748b; font-size:0.82rem; text-align:center; margin-top:2.5rem; }
-.jp-footer a { color:#6E4BB8; text-decoration:none; }
+.jp-footer a { color:#523296; text-decoration:none; }
 </style>
 """
 
@@ -254,6 +255,7 @@ def _env() -> dict:
         [str(paths.REPO_ROOT)] + ([env["PYTHONPATH"]] if env.get("PYTHONPATH") else []))
     env["PYTHONUTF8"] = "1"          # job titles contain ü, ş, ğ ...; cp1252 pipes would crash
     env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONUNBUFFERED"] = "1"    # progress lines must reach the log while the step runs
     env["JOBPILOT_HOME"] = str(paths.HOME)
     return env
 
@@ -282,3 +284,93 @@ def start_module(module: str, args: list[str] | None = None) -> None:
     proc = subprocess.Popen([sys.executable, "-m", module] + list(args or []),
                             cwd=str(paths.REPO_ROOT), env=_env())
     launcher.register_child(proc)
+
+
+# ---------------------------------------------------------------------------
+# Scraping with live progress
+# ---------------------------------------------------------------------------
+
+SCRAPE_LOG = paths.HOME / "scrape.log"
+LIST_SECONDS = 20          # list pass over 3 result pages (measured: about 4.5 s a page plus pauses)
+READ_SECONDS = 7           # one job read: about 3.7 s click and read + 2-5 s pause
+
+
+def scrape_eta_seconds(top_n: int) -> int:
+    """Rough run time: the list pass plus top_n job reads."""
+    return LIST_SECONDS + READ_SECONDS * max(0, int(top_n))
+
+
+def format_eta(seconds: int) -> str:
+    return f"about {seconds} s" if seconds < 90 else f"about {round(seconds / 60)} min"
+
+
+_PROGRESS = re.compile(r"^(Listing page|Reading) (\d+)/(\d+)", re.MULTILINE)
+
+
+def progress_from_log(text: str) -> dict | None:
+    """The latest progress line of a scrape log: {"phase": "list"|"read", "done", "total", "line"},
+    or None before the first one. "Listing page 2/3" has done=1 (page 2 is still running);
+    "Reading 7/15" has done=7."""
+    found = _PROGRESS.findall(text or "")
+    if not found:
+        return None
+    kind, cur, total = found[-1]
+    cur, total = int(cur), max(1, int(total))
+    if kind == "Reading":
+        return {"phase": "read", "done": cur, "total": total, "line": f"Reading {cur}/{total}"}
+    return {"phase": "list", "done": cur - 1, "total": total, "line": f"Listing page {cur}/{total}"}
+
+
+def start_module_logged(module: str, args: list[str] | None = None, log_path=SCRAPE_LOG) -> subprocess.Popen:
+    """Start `python -m <module>` in the background with its output going to a log file, so the page
+    can show progress (and a Stop button) while it runs. Quit stops it if it still runs."""
+    with open(log_path, "w", encoding="utf-8") as log:
+        proc = subprocess.Popen([sys.executable, "-m", module] + list(args or []), cwd=str(paths.REPO_ROOT),
+                                env=_env(), stdout=log, stderr=subprocess.STDOUT, text=True, encoding="utf-8")
+    launcher.register_child(proc)
+    return proc
+
+
+def read_log(log_path=SCRAPE_LOG) -> str:
+    try:
+        return Path(log_path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+SCRAPE_RUN: dict = {"proc": None}      # the scrape started from this app (one at a time)
+
+
+def scrape_running() -> bool:
+    """A scrape started here is running, or another process holds the run lock (scrape.lock)."""
+    proc = SCRAPE_RUN["proc"]
+    if proc is not None and proc.poll() is None:
+        return True
+    return stopflag.lock_holder() is not None
+
+
+def start_scrape(args: list[str]) -> None:
+    """Start the scraper in the background; progress goes to SCRAPE_LOG.
+
+    The stop flag is cleared here, before the process exists, so a flag from an earlier run can
+    never stop this one and the scraper never has to race with it."""
+    stopflag.clear_stop()
+    SCRAPE_RUN["proc"] = start_module_logged("jobpilot.scraper", args)
+
+
+def open_search_ids() -> set[int]:
+    """Active searches that are open in the browser right now (empty when it is not running)."""
+    from .. import scraper          # late: pulls in Playwright
+    return scraper.open_search_ids()
+
+
+_RESULT = re.compile(r"^Result: listed=(\d+) read=(\d+) unread=(\d+)( list_only=1)?", re.MULTILINE)
+
+
+def scrape_result(log: str) -> dict | None:
+    """The Result line of a finished scrape: {listed, read, unread, list_only}, or None."""
+    found = _RESULT.findall(log or "")
+    if not found:
+        return None
+    listed, read, unread, list_only = found[-1]
+    return {"listed": int(listed), "read": int(read), "unread": int(unread), "list_only": bool(list_only)}

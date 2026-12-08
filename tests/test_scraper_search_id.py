@@ -32,7 +32,7 @@ def test_scrape_open_tabs_passes_the_matched_search_id(monkeypatch):
     monkeypatch.setattr(scraper, "_is_edge_running", lambda: True)
     monkeypatch.setattr(scraper, "sync_playwright", _fake_playwright([li_url, st_url, "https://example.com"]))
     monkeypatch.setattr(scraper, "_scrape_linkedin_tab",
-                        lambda page, **kw: seen.append(("li", kw)) or (0, 0))
+                        lambda page, **kw: seen.append(("li", {k: v for k, v in kw.items() if k != "opts"})) or (0, 0))
     monkeypatch.setattr(scraper, "_scrape_stepstone_tab",
                         lambda page, **kw: seen.append(("st", kw)) or (0, 0))
     scraper.scrape_open_tabs()
@@ -43,10 +43,10 @@ def test_scrape_open_tabs_passes_the_matched_search_id(monkeypatch):
 def test_linkedin_tab_hands_search_id_to_the_strategy(monkeypatch):
     got = {}
     page = MagicMock(url="https://www.linkedin.com/jobs/search-results/?keywords=x")
-    monkeypatch.setattr(scraper, "_settle", lambda page, pause=2.0: None)
+    monkeypatch.setattr(scraper, "_settle", lambda page, pause=2.0, **kw: None)
     monkeypatch.setattr(scraper, "_retry_once", lambda page, fn: 1)
     monkeypatch.setattr(scraper.li, "BlockGuard", MagicMock())
     monkeypatch.setattr(scraper, "_scrape_new_layout",
-                        lambda *args: got.setdefault("args", args) and (0, 0, 0))
+                        lambda *args, **kw: got.setdefault("args", args) and (0, 0, 0))
     scraper._scrape_linkedin_tab(page, role_profile=3, language="de", search_id=42)
-    assert got["args"][-3:] == (3, "de", 42)
+    assert got["args"][3:6] == (3, "de", 42)

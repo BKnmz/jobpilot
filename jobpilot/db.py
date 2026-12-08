@@ -110,6 +110,9 @@ def init_db():
         _add_column(conn, "jobs", "matched_keywords", "TEXT")
         _add_column(conn, "jobs", "missing_keywords", "TEXT")
         _add_column(conn, "jobs", "search_id", "INTEGER")     # the search that found the job
+        _add_column(conn, "jobs", "posted_days", "INTEGER")   # age on the result card (list pass)
+        _add_column(conn, "jobs", "card_flags", "TEXT")       # JSON list: viewed, saved, promoted ...
+        _add_column(conn, "jobs", "prerank", "REAL")          # zero-cost rank used to pick what to read
         _add_column(conn, "searches", "last_opened_at", "TEXT")
 
         for field in CONTACT_FIELDS:
@@ -138,6 +141,71 @@ def insert_job(title, company, location, jd_text, source_url, role_profile=None,
             (title, company, location, jd_text, source_url, date.today().isoformat(),
              role_profile, language, search_id),
         )
+
+
+# A job found by the list pass (title, company, location only) has status 'listed'. Reading its
+# description makes it 'new', which is what scoring and Review work with.
+LISTED = "listed"
+
+
+def insert_listed_job(title, company, location, source_url, role_profile=None, language=None,
+                      search_id=None, posted_days=None, card_flags=None) -> bool:
+    """Store a result card as a 'listed' job without a description. False if the URL is known."""
+    with _connect() as conn:
+        cur = conn.execute(
+            """
+            INSERT OR IGNORE INTO jobs
+                (title, company, location, jd_text, source_url, date_found, status,
+                 role_profile, language, search_id, posted_days, card_flags)
+            VALUES (?, ?, ?, '', ?, ?, 'listed', ?, ?, ?, ?, ?)
+            """,
+            (title, company, location, source_url, date.today().isoformat(),
+             role_profile, language, search_id, posted_days,
+             json.dumps(card_flags or [], ensure_ascii=False)),
+        )
+        return cur.rowcount > 0
+
+
+def set_prerank(source_url: str, rank: float) -> None:
+    with _connect() as conn:
+        conn.execute("UPDATE jobs SET prerank=? WHERE source_url=?", (rank, source_url))
+
+
+def complete_listed_job(source_url: str, jd_text: str) -> bool:
+    """Add the description to a listed job and make it 'new'. False if there is no such listed job
+    or the description is empty (an empty read must not turn a card into a scorable job)."""
+    if not (jd_text or "").strip():
+        return False
+    with _connect() as conn:
+        cur = conn.execute("UPDATE jobs SET jd_text=?, status='new' WHERE source_url=? AND status='listed'",
+                           (jd_text, source_url))
+        return cur.rowcount > 0
+
+
+def card_flags_of(job: dict) -> list[str]:
+    try:
+        data = json.loads(job.get("card_flags") or "[]")
+        return [str(x) for x in data] if isinstance(data, list) else []
+    except (TypeError, ValueError):
+        return []
+
+
+def get_unread_listed(search_ids=None, limit: int | None = None) -> list[dict]:
+    """Listed jobs still without a description, best pre-rank first.
+
+    search_ids: only the jobs of these searches (rows without a search stay out); None = every
+    listed job. Ranks are only comparable inside one search."""
+    sql = "SELECT * FROM jobs WHERE status='listed'"
+    params: tuple = ()
+    if search_ids is not None:
+        ids = [int(i) for i in search_ids]
+        if not ids:
+            return []
+        sql += f" AND search_id IN ({','.join('?' * len(ids))})"
+        params = tuple(ids)
+    with _connect() as conn:
+        rows = [dict(r) for r in conn.execute(sql + " ORDER BY COALESCE(prerank, -999) DESC, id", params)]
+    return rows[:limit] if limit else rows
 
 
 def get_job(job_id: int) -> dict | None:
@@ -288,6 +356,18 @@ def get_active_searches() -> list[dict]:
             "SELECT * FROM searches WHERE active=1 ORDER BY platform, role_profile"
         ).fetchall()
     return [dict(r) for r in rows]
+
+
+def update_search_url(search_id: int, search_url: str) -> bool:
+    """Change the URL of a search and mark it as new, so 'Open Browser' opens it again.
+    False if another search already has that URL."""
+    try:
+        with _connect() as conn:
+            conn.execute("UPDATE searches SET search_url=?, last_opened_at=NULL WHERE id=?",
+                         (search_url, search_id))
+    except sqlite3.IntegrityError:
+        return False
+    return True
 
 
 def delete_search(search_id: int):

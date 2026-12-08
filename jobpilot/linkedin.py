@@ -46,6 +46,10 @@ CARD_ID_PREFIX = "job-card-component-ref-"
 NEW_CARD_SELECTOR = f'div[role="button"][componentkey^="{CARD_ID_PREFIX}"]'
 LIST_SELECTOR = 'div[data-testid="lazy-column"][componentkey="SearchResultsMainContent"]'
 PANE_ROOT_SELECTOR = 'div[data-sdui-screen$="SemanticJobDetails"]'
+# The job description is the first expandable text box of the pane that is not inside the "About
+# the company" block (2026-12: the old AboutTheJob id is gone). The id stays as a fallback.
+DESCRIPTION_BOX_SELECTOR = 'span[data-testid="expandable-text-box"]'
+COMPANY_SECTION_SELECTOR = '[id^="JobDetails_AboutTheCompany_"]'
 DESCRIPTION_SELECTOR = 'div[id^="JobDetails_AboutTheJob_"]'
 
 LEGACY_CARD_SELECTORS = [
@@ -91,6 +95,13 @@ LEGACY_JD_SELECTORS = (
 # JS snippets (run with page.evaluate(js, arg))
 # ---------------------------------------------------------------------------
 
+# JS helper shared by the readers: findDesc(scope, fallbackSelector) -> element or null.
+_JS_FIND_DESC = r"""const findDesc = (scope, fallback) => {
+        const box = [...scope.querySelectorAll('span[data-testid="expandable-text-box"]')]
+            .find(e => !e.closest('[id^="JobDetails_AboutTheCompany_"]'));
+        return box || scope.querySelector(fallback);
+    };"""
+
 # arg: CARD_ID_PREFIX. Returns the unique job ids of all cards now in the DOM.
 JS_CARD_IDS = r"""(prefix) => [...new Set(
     [...document.querySelectorAll('div[role="button"][componentkey^="' + prefix + '"]')]
@@ -100,6 +111,7 @@ JS_CARD_IDS = r"""(prefix) => [...new Set(
 # arg: {root, description}. Reads the right-hand pane of the search page, or null if absent.
 # The location sits in the <p> right after the <p> that holds the title link.
 JS_DETAIL_PANE = r"""(cfg) => {
+    //FIND_DESC
     const root = document.querySelector(cfg.root);
     if (!root) return null;
     const t = root.querySelector('a[href*="/jobs/view/"]');
@@ -108,7 +120,7 @@ JS_DETAIL_PANE = r"""(cfg) => {
     const tp = t ? t.closest('p') : null;
     const i = tp ? ps.indexOf(tp) : -1;
     const meta = i >= 0 ? ps[i + 1] : null;
-    const d = root.querySelector(cfg.description);
+    const d = findDesc(root, cfg.description);
     const m = t ? (t.getAttribute('href') || '').match(/\/jobs\/view\/(\d+)/) : null;
     return {
         jobId: m ? m[1] : '',
@@ -117,18 +129,19 @@ JS_DETAIL_PANE = r"""(cfg) => {
         meta: meta ? meta.innerText.trim() : '',
         description: d ? d.innerText.trim() : '',
     };
-}"""
+}""".replace("//FIND_DESC", _JS_FIND_DESC)
 
 # arg: {description, legacyJd, legacyCompany, legacyLocation}. Reads /jobs/view/<id>/.
 # Top card = company <p>, title <p>, meta <p> (location first). The title is a plain <p>
 # there (not a link), so the page <title> ("Title | Company | LinkedIn") is the reliable source.
 JS_VIEW_PAGE = r"""(cfg) => {
+    //FIND_DESC
     const q = (s) => document.querySelector(s);
     const c = q('a[href*="/company/"]');
     let top = c;
     while (top && top.querySelectorAll('p').length < 3) top = top.parentElement;
     const ps = top ? [...top.querySelectorAll('p')].slice(0, 6).map(p => p.innerText.trim()) : [];
-    const d = q(cfg.description);
+    const d = findDesc(document, cfg.description);
     const ld = q(cfg.legacyJd);
     const h1 = q('h1');
     const lc = q(cfg.legacyCompany);
@@ -142,7 +155,23 @@ JS_VIEW_PAGE = r"""(cfg) => {
         legacyCompany: lc ? lc.innerText.trim() : '',
         legacyLocation: ll ? ll.innerText.trim() : '',
     };
-}"""
+}""".replace("//FIND_DESC", _JS_FIND_DESC)
+
+# arg: CARD_ID_PREFIX. Raw structure of every result card, no clicks needed. Per card: its id and
+# its <p> elements in DOM order, each with its text and its direct <span> children (text + whether
+# aria-hidden). parse_card() makes sense of them: p[0] title, p[1] company, p[2] location, then an
+# optional salary/social-proof p, the age p (two spans, the second aria-hidden), and flag p's.
+JS_CARD_SUMMARIES = r"""(prefix) => [...document.querySelectorAll(
+        'div[role="button"][componentkey^="' + prefix + '"]')].map(c => ({
+    id: c.getAttribute('componentkey').slice(prefix.length),
+    ps: [...c.querySelectorAll('p')].map(p => ({
+        text: (p.innerText || '').trim(),
+        spans: [...p.querySelectorAll(':scope > span')].map(s => ({
+            text: (s.innerText || s.textContent || '').trim(),
+            hidden: s.getAttribute('aria-hidden') === 'true',
+        })),
+    })),
+})).filter(c => /^\d+$/.test(c.id))"""
 
 # Short text from the top of the page, for block detection.
 JS_TEXT_SNIPPET = "() => (document.body ? document.body.innerText : '').slice(0, 1500)"
@@ -205,6 +234,113 @@ def view_url(job_id: str) -> str:
     return f"https://www.linkedin.com/jobs/view/{job_id}/"
 
 
+def job_id_from_url(url: str) -> str:
+    """'https://www.linkedin.com/jobs/view/123/' -> '123' ('' for any other URL)."""
+    m = re.search(r"/jobs/view/(\d+)", url or "")
+    return m.group(1) if m else ""
+
+
+# ---------------------------------------------------------------------------
+# Result cards (list pass)
+# ---------------------------------------------------------------------------
+
+# Time units of "2 days ago", "vor 2 Tagen", "2 gün önce", "hace 2 días" (EN/DE/TR/ES) and what
+# one of them is worth in days. Whole unit words only.
+_AGE_UNITS = [
+    (("minute", "minutes", "min", "mins", "minuten", "dakika", "minutos", "minuto"), 0.0007),
+    (("hour", "hours", "hr", "stunde", "stunden", "saat", "hora", "horas"), 0.04),
+    (("day", "days", "tag", "tagen", "tage", "gün", "gun", "día", "dia", "días", "dias"), 1.0),
+    (("week", "weeks", "woche", "wochen", "hafta", "semana", "semanas"), 7.0),
+    (("month", "months", "monat", "monaten", "monate", "ay", "mes", "meses"), 30.0),
+    (("year", "years", "jahr", "jahren", "jahre", "yıl", "yil", "año", "años", "ano", "anos"), 365.0),
+]
+_AGE_RE = re.compile(r"(\d+)\s*([^\W\d_]+)", re.UNICODE)
+_JUST_NOW = ("just now", "gerade eben", "az önce", "ahora mismo")
+
+
+def parse_age_days(text: str) -> int | None:
+    """'2 weeks ago' / 'vor 3 Tagen' / '5 gün önce' / 'hace 1 mes' -> rough age in days, else None.
+
+    Hours and minutes count as 0 days (the job is from today)."""
+    t = (text or "").strip().lower()
+    if not t:
+        return None
+    if any(w in t for w in _JUST_NOW):
+        return 0
+    for m in _AGE_RE.finditer(t):
+        unit = m.group(2)
+        for names, days in _AGE_UNITS:
+            if unit in names:
+                return int(int(m.group(1)) * days)
+    return None
+
+
+# Card flags, matched on the lower-cased text of a flag <p>; the first key that appears wins.
+_FLAG_WORDS = [
+    ("promoted", "promoted"), ("gesponsert", "promoted"), ("sponsorlu", "promoted"), ("promocionado", "promoted"),
+    ("easy apply", "easy_apply"), ("einfach bewerben", "easy_apply"), ("kolay başvuru", "easy_apply"),
+    ("solicitud sencilla", "easy_apply"),
+    ("reposted", "reposted"), ("erneut veröffentlicht", "reposted"), ("yeniden yayınlandı", "reposted"),
+    ("republicado", "reposted"),
+    ("saved", "saved"), ("gespeichert", "saved"), ("kaydedildi", "saved"), ("guardado", "saved"),
+    ("viewed", "viewed"), ("angesehen", "viewed"), ("görüntülendi", "viewed"), ("visto", "viewed"),
+]
+_SEPARATOR = re.compile(r"^[\s·•|]*$")
+
+
+def parse_card(raw: dict) -> dict:
+    """Make a card summary (JS_CARD_SUMMARIES) into {job_id, title, company, location, age_text,
+    posted_days, flags}. Uses the <p> structure, not line order, because optional lines (salary,
+    "N connections work here") and the Viewed/Saved flag (which replaces the age) shift lines."""
+    ps = raw.get("ps") or []
+    out = {"job_id": raw.get("id", ""), "title": "", "company": "", "location": "",
+           "age_text": "", "posted_days": None, "flags": []}
+    if len(ps) < 3:
+        return out
+    title_spans = ps[0].get("spans") or []
+    hidden = [s["text"] for s in title_spans if s.get("hidden")]
+    out["title"] = (hidden[0] if hidden else ps[0]["text"].splitlines()[0] if ps[0]["text"] else "").strip()
+    out["title"] = re.sub(r"\s*\(Verified job\)\s*$", "", out["title"])
+    out["company"] = ps[1]["text"].strip()
+    out["location"] = ps[2]["text"].strip()
+    for p in ps[3:]:
+        text, spans = p["text"].strip(), p.get("spans") or []
+        if not text or _SEPARATOR.match(text):
+            continue
+        if not out["age_text"] and len(spans) == 2 and spans[-1].get("hidden"):
+            out["age_text"] = spans[-1]["text"]
+            out["posted_days"] = parse_age_days(out["age_text"])
+            continue
+        low = text.lower()
+        for word, flag in _FLAG_WORDS:
+            if word in low:
+                if flag not in out["flags"]:
+                    out["flags"].append(flag)
+                break
+    return out
+
+
+def read_cards(page) -> list[dict]:
+    """The parsed result cards now in the DOM of a new-layout search page (about 25 per page)."""
+    return [parse_card(raw) for raw in page.evaluate(JS_CARD_SUMMARIES, CARD_ID_PREFIX)]
+
+
+PAST_WEEK_PARAM = ("f_TPR", "r604800")
+
+
+def is_past_week(url: str) -> bool:
+    return PAST_WEEK_PARAM in parse_qsl(urlsplit(url).query)
+
+
+def with_past_week(url: str, on: bool) -> str:
+    """The same LinkedIn search URL with the 'past week' filter set (on) or removed (off)."""
+    parts = urlsplit(url)
+    query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k != PAST_WEEK_PARAM[0]]
+    if on:
+        query.append(PAST_WEEK_PARAM)
+    return urlunsplit(parts._replace(query=urlencode(query)))
+
+
 def is_search_tab_url(url: str) -> bool:
     """A LinkedIn job search page (not a single job or a collection)."""
     return ("linkedin.com/jobs/" in url
@@ -238,7 +374,9 @@ def with_start(url: str, start: int) -> str:
     return urlunsplit(parts._replace(query=urlencode(query)))
 
 
-_VOLATILE_PARAMS = {"currentjobid", "start", "lipi", "skipredirect", "infonotice", "origin", "refresh"}
+# Parameters that change between visits or filters without changing which search it is.
+_VOLATILE_PARAMS = {"currentjobid", "start", "lipi", "skipredirect", "infonotice", "origin", "refresh",
+                    "f_tpr", "ebp", "trk", "trackingid", "refid", "eid", "sessionid"}
 
 
 def search_key(url: str) -> str:

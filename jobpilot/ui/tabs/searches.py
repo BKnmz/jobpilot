@@ -1,8 +1,11 @@
 """Searches tab: the job-board search URLs to open and scrape."""
 import streamlit as st
 
-from ... import db, languages
+from ... import db, languages, linkedin
 from ..common import flash, forget, heading, intro, kept, profile_labels, show_flash
+
+
+WEEK_LABEL = "Only jobs posted in the past week"
 
 
 def _delete_prompt(search: dict, count: int) -> None:
@@ -43,6 +46,17 @@ def render() -> None:
             cols[3].caption(s["language"].upper() if s["language"] else "—")
             url = s["search_url"] or ""
             cols[4].caption(url[:50] + ("…" if len(url) > 50 else ""))
+            if s["platform"] == "linkedin":
+                week_key = f"week_{s['id']}"
+                week = cols[4].toggle(WEEK_LABEL, value=linkedin.is_past_week(url), key=week_key)
+                if week != linkedin.is_past_week(url):
+                    if db.update_search_url(s["id"], linkedin.with_past_week(url, week)):
+                        flash(f"{s['label']}: past-week filter {'on' if week else 'off'}. "
+                              "Click Open Browser to open it with the new filter.", "searches")
+                    else:
+                        st.session_state.pop(week_key, None)
+                        flash(f"{s['label']}: the same search with that filter already exists.", "searches")
+                    st.rerun()
             cols[5].caption(f"🟢 {s['last_opened_at'][:10]}" if s.get("last_opened_at") else "🔵 New")
             if cols[6].button("✅ On" if s["active"] else "⏸ Off", key=f"toggle_{s['id']}"):
                 db.toggle_search(s["id"])
@@ -70,7 +84,7 @@ def render() -> None:
     # Typed input survives validation errors and visits to other pages (see common.kept). After a
     # successful add the counter is bumped, which gives the fields fresh keys and so empties them.
     n = st.session_state.get("add_search_n", 0)
-    field = {name: f"add_search_{name}_{n}" for name in ("label", "platform", "role", "lang", "url")}
+    field = {name: f"add_search_{name}_{n}" for name in ("label", "platform", "role", "lang", "url", "week")}
     with st.container(border=True):
         col_a, col_b, col_c, col_d = st.columns([2, 2, 1.5, 1])
         label_in = kept(col_a.text_input, "Label", field["label"], placeholder="e.g. LinkedIn Analyst Germany")
@@ -82,6 +96,8 @@ def render() -> None:
                        format_func=lambda c: languages.get(c).native, valid=db.get_enabled_languages())
         url_in = kept(st.text_input, "Search URL", field["url"],
                       placeholder="Paste the full search URL from your browser")
+        week_in = (kept(st.toggle, WEEK_LABEL, field["week"], value=False)
+                   if platform_in == "linkedin" else False)
         if st.button("Add Search", key=f"add_search_btn_{n}", width="stretch"):
             if not url_in.strip():
                 st.error("URL cannot be empty.")
@@ -90,8 +106,11 @@ def render() -> None:
             elif not label_in.strip():
                 st.error("Label cannot be empty.")
             else:
+                url = url_in.strip()
+                if week_in and linkedin.is_search_tab_url(url):
+                    url = linkedin.with_past_week(url, True)
                 db.insert_search(platform=platform_in, role_profile=role_in,
-                                 search_url=url_in.strip(), label=label_in.strip(), language=lang_in)
+                                 search_url=url, label=label_in.strip(), language=lang_in)
                 flash(f"Added: {label_in.strip()}", "searches")
                 forget(*field.values())
                 st.session_state["add_search_n"] = n + 1

@@ -4,7 +4,7 @@ import streamlit as st
 from ... import db
 from ..common import flash, heading, intro, show_flash
 
-_ICONS = {"new": "🔵", "scored": "🟡", "approved": "🟢", "rejected": "🔴", "applied": "⭐"}
+_ICONS = {"listed": "📋", "new": "🔵", "scored": "🟡", "approved": "🟢", "rejected": "🔴", "applied": "⭐"}
 
 
 def _confirmed_action(key: str, label: str, warning: str, confirm_label: str, action) -> None:

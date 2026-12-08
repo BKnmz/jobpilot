@@ -17,6 +17,11 @@ cv_outputs/
 # Edge scraper session (stores login cookies)
 .edge_scraper_profile/
 
+# Scraper run files (progress log, stop flag)
+scrape.log
+scrape.stop
+scrape.lock
+
 # Python
 __pycache__/
 *.py[cod]
