@@ -64,20 +64,24 @@ message, pick another model in Settings or continue the next day.
 
 ## Quick Start
 
-### Windows, one click
+### Windows, installer
 
-Download the repo and double-click **`run.bat`**. It creates a local Python environment, installs the
-dependencies and starts the app.
+Download the installer from the [latest release](https://github.com/BKnmz/jobpilot/releases/latest),
+run it and open **JobPilot** from the Start menu. No Python needed. Your data lives in
+`Documents\JobPilot`.
 
-### Manual
+### Developers
 
 ```bash
 git clone https://github.com/BKnmz/jobpilot.git
 cd jobpilot
-pip install -r requirements.txt
-cp jobpilot/sample_cv.md master_cv.md     # then replace it with your own CV
-streamlit run app.py
+pip install -e .
+python -m jobpilot            # starts the app in the background and opens your browser
 ```
+
+`python -m jobpilot` keeps your data in `Documents\JobPilot` (set `JOBPILOT_HOME` to use another
+folder) and copies the sample CV there on the first run. `streamlit run app.py` also works; it uses
+the repository folder, or `JOBPILOT_HOME`, for its data.
 
 Then, in the app:
 
@@ -85,7 +89,7 @@ Then, in the app:
 2. **2 Searches** → add your LinkedIn/Stepstone search URLs
 3. **3 Scrape** → open browser, log in, scrape
 4. **4 Review & Score** → score, then approve or reject
-5. **5 Approved** → build base CVs, tailor per job, download
+5. **5 Approved & Applied** → build base CVs, tailor per job, download
 
 ---
 
@@ -93,8 +97,9 @@ Then, in the app:
 
 ```
 jobpilot/
-├── app.py                     ← entry point (streamlit run app.py)
+├── app.py                     ← Streamlit entry point (python -m jobpilot starts it for you)
 ├── jobpilot/
+│   ├── launcher.py            ← python -m jobpilot: start the app, open the browser
 │   ├── paths.py               ← where your data lives (JOBPILOT_HOME)
 │   ├── db.py                  ← SQLite storage and helpers
 │   ├── llm.py                 ← all AI calls, pluggable providers
@@ -105,11 +110,10 @@ jobpilot/
 │   ├── cert_reader.py         ← import certificates from PDFs
 │   ├── plugins.py             ← add-on hooks
 │   ├── pipeline/              ← score.py, base_cvs.py, tailor.py, health.py
-│   └── ui/                    ← Streamlit tabs
+│   └── ui/                    ← Streamlit pages
 ├── agents/                    ← small command-line wrappers
 ├── tests/
-├── jobpilot/sample_cv.md      ← sample CV (copy to master_cv.md)
-└── run.bat                    ← Windows one-click launcher
+└── jobpilot/sample_cv.md      ← sample CV (copied to your data folder on the first run)
 ```
 
 `master_cv.md`, `jobs.db`, `.env` and `cv_outputs/` are gitignored. Set `JOBPILOT_HOME` to keep

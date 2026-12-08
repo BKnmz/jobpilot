@@ -2,7 +2,7 @@
 import streamlit as st
 
 from ... import db, llm
-from ..common import esc, heading, link, profile_labels, run_module
+from ..common import esc, heading, intro, link, profile_labels, run_module
 
 
 def _keyword_html(job: dict) -> str:
@@ -13,7 +13,8 @@ def _keyword_html(job: dict) -> str:
 
 
 def render() -> None:
-    heading("Review & Score Jobs")
+    heading("4 Review & Score")
+    intro("Let the AI score the new jobs against your CV, then approve the ones you like and reject the rest.")
     labels = profile_labels()
     new_count = db.count_by_status().get("new", 0)
 

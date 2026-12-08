@@ -51,7 +51,7 @@ def run(show_models: bool = False) -> tuple[int, int]:
 
     results.append(_check("Searches", PASS if active_searches else WARN,
                           f"{active_searches} active" if active_searches
-                          else "none yet — add some in the Searches tab"))
+                          else "none yet — add some in 2 Searches"))
 
     cv_path = db.get_cv_path()
     if not os.path.exists(cv_path):

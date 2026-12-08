@@ -1,4 +1,6 @@
 from docx import Document
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_TAB_ALIGNMENT
+from docx.oxml.ns import qn
 
 from jobpilot import db, generator, languages, paths, plugins
 from jobpilot.pipeline import base_cvs, health, score, tailor
@@ -48,8 +50,71 @@ def test_render_writes_clean_docx(tmp_path):
     text = "\n".join(p.text for p in Document(out).paragraphs)
     assert "Jane Doe" in text and "#" not in text and "**" not in text
     assert "Acme GmbH | München" in text
-    assert "- Absatzprognose für drei Märkte verantwortet" in text
+    assert "Absatzprognose für drei Märkte verantwortet" in text and "- Absatz" not in text
+    assert "BERUFSERFAHRUNG" in text
     assert text.strip().endswith("München, November 2026")
+
+
+def _rendered(tmp_path):
+    md = tmp_path / "cv.md"
+    md.write_text(CV_DE, encoding="utf-8")
+    return Document(generator.render(str(md)))
+
+
+def _border_below(paragraph) -> bool:
+    return paragraph._p.pPr is not None and paragraph._p.pPr.find(qn("w:pBdr")) is not None
+
+
+def test_cv_page_is_a4_with_half_inch_margins(tmp_path):
+    section = _rendered(tmp_path).sections[0]
+    assert (round(section.page_width.cm, 1), round(section.page_height.cm, 1)) == (21.0, 29.7)
+    for margin in (section.top_margin, section.bottom_margin, section.left_margin, section.right_margin):
+        assert margin.inches == 0.5
+
+
+def test_cv_header_fonts_sizes_alignment_and_rule(tmp_path):
+    doc = _rendered(tmp_path)
+    name, contact, headline = doc.paragraphs[:3]
+    assert name.text == "Jane Doe" and name.alignment == WD_ALIGN_PARAGRAPH.CENTER
+    run = name.runs[0]
+    assert (run.font.name, run.font.size.pt, run.bold) == ("Calibri", 18, True)
+    assert contact.alignment == WD_ALIGN_PARAGRAPH.CENTER
+    assert {r.font.size.pt for r in contact.runs} == {9}
+    assert contact._p.xpath(".//w:hyperlink//w:sz[@w:val='18']")        # links are 9 pt too
+    assert headline.text == "Demand Planner | Supply Chain"
+    assert headline.alignment == WD_ALIGN_PARAGRAPH.CENTER and _border_below(headline)
+    assert headline.runs[0].font.size.pt == 10 and headline.runs[0].font.name == "Calibri"
+
+
+def test_cv_section_headings_are_uppercase_with_rule(tmp_path):
+    doc = _rendered(tmp_path)
+    headings = [p for p in doc.paragraphs if p.style.name == "Heading 2"]
+    assert [h.text for h in headings] == ["BERUFSPROFIL", "BERUFSERFAHRUNG", "SPRACHEN"]
+    for h in headings:
+        run = h.runs[0]
+        assert (run.font.name, run.font.size.pt, run.bold) == ("Calibri", 10, True)
+        assert str(run.font.color.rgb) == "111111"
+        assert _border_below(h)
+        assert (h.paragraph_format.space_before.pt, h.paragraph_format.space_after.pt) == (8, 3)
+
+
+def test_cv_body_bullets_and_experience_entries(tmp_path):
+    doc = _rendered(tmp_path)
+    body = next(p for p in doc.paragraphs if p.text.startswith("Erfahrene"))
+    assert body.runs[0].font.size.pt == 9 and body.runs[0].font.name == "Calibri"
+    bullets = [p for p in doc.paragraphs if p.style.name == "List Bullet"]
+    assert [b.text for b in bullets] == ["Absatzprognose für drei Märkte verantwortet", "Bestände optimiert"]
+    assert all(b.runs[0].font.size.pt == 9 for b in bullets)
+    # the style carries real Word numbering, not a typed "- "
+    styles = doc.styles.element
+    bullet_style = doc.styles["List Bullet"].element
+    assert bullet_style.xpath(".//w:numPr") and styles is not None
+    company = next(p for p in doc.paragraphs if p.text.startswith("Acme GmbH"))
+    assert company.runs[0].bold and company.runs[0].text == "Acme GmbH"
+    role = next(p for p in doc.paragraphs if p.text.startswith("Demand Planner	"))
+    assert role.runs[0].italic and role.runs[0].text == "Demand Planner"
+    assert role.text.endswith("Jan 2021 – heute")
+    assert role.paragraph_format.tab_stops[0].alignment == WD_TAB_ALIGNMENT.RIGHT
 
 
 def test_languages_cover_three_locales():
@@ -95,7 +160,7 @@ def test_spanish_cv_parses_and_renders(tmp_path):
     md = tmp_path / "cv.md"
     md.write_text(CV_ES, encoding="utf-8")
     text = "\n".join(p.text for p in Document(generator.render(str(md))).paragraphs)
-    assert "Lucía Marín" in text and "Experiencia profesional" in text and "Almacenes Norte S.A. | Madrid" in text
+    assert "Lucía Marín" in text and "EXPERIENCIA PROFESIONAL" in text and "Almacenes Norte S.A. | Madrid" in text
 
 
 def test_scoring_run_end_to_end(fake_llm, master_cv, capsys):

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>JobPilot — AI-Powered Job Application Pipeline</title>
   <meta name="description" content="Scrape jobs, score with AI, tailor your CV, and apply smarter. Free, local, open-source." />
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚀</text></svg>" />
+  <link rel="icon" type="image/png" href="logo.png" />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -54,7 +54,7 @@
 
     /* ── HERO ── */
     .hero {
-      background: linear-gradient(135deg, var(--navy) 0%, var(--blue) 100%);
+      background: linear-gradient(135deg, #9B7BD4 0%, #6E4BB8 100%);
       padding: 90px 2rem 80px;
       text-align: center;
       color: white;
@@ -240,7 +240,7 @@
 
 <!-- NAV -->
 <nav>
-  <div class="nav-brand">🚀 JobPilot</div>
+  <div class="nav-brand"><img src="logo.png" alt="" width="30" height="30" style="border-radius:7px"> JobPilot</div>
   <div class="nav-links">
     <a href="#how-it-works">How it works</a>
     <a href="#features">Features</a>
@@ -251,6 +251,7 @@
 
 <!-- HERO -->
 <section class="hero">
+  <img src="logo.png" alt="JobPilot logo" width="112" height="112" style="border-radius:26px; box-shadow:0 8px 28px rgba(0,0,0,.25); margin-bottom:22px">
   <div class="hero-badge">🆓 Free · Open Source · Runs Locally</div>
   <h1>Job hunting on<br/><span>autopilot</span></h1>
   <p>Scrape LinkedIn & Stepstone, score every job with Gemini AI, tailor your CV automatically — all from your desktop. Your data is never stored on third-party servers. AI features send text only to the AI provider you choose.</p>
@@ -461,9 +462,9 @@
     <div class="install-box">
       <div>
         <h3>Option A — One click</h3>
-        <p>Download the repo and double-click <strong style="color:white">run.bat</strong>. It installs all dependencies and launches the app automatically.</p>
-        <a href="https://github.com/BKnmz/jobpilot/archive/refs/heads/main.zip" class="btn-primary" style="margin-top: 8px; display: inline-flex;">
-          ⬇ Download ZIP
+        <p>Download the Windows installer from the latest release, run it, then open <strong style="color:white">JobPilot</strong> from your Start menu or desktop. No Python needed.</p>
+        <a href="https://github.com/BKnmz/jobpilot/releases/latest" class="btn-primary" style="margin-top: 8px; display: inline-flex;">
+          ⬇ Download installer
         </a>
       </div>
       <div>
@@ -473,18 +474,15 @@
 git clone https://github.com/<span class="cmd-highlight">BKnmz</span>/jobpilot.git
 cd jobpilot
 
-<span class="cmd-comment"># Install deps</span>
-pip install -r requirements.txt
+<span class="cmd-comment"># Install</span>
+pip install -e .
 
-<span class="cmd-comment"># Configure your CV</span>
-cp jobpilot/sample_cv.md master_cv.md
-
-<span class="cmd-comment"># Launch</span>
-streamlit run app.py</pre>
+<span class="cmd-comment"># Launch (opens your browser)</span>
+python -m jobpilot</pre>
       </div>
     </div>
     <p style="text-align:center; color:#64748b; margin-top: 28px; font-size:0.88rem;">
-      Then open <strong style="color:#94a3b8">⚙️ Settings</strong> in the app to paste your Gemini API key.
+      Then open <strong style="color:#94a3b8">1 Setup</strong> in the app to paste your Gemini API key.
     </p>
   </div>
 </section>

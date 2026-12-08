@@ -1,12 +1,21 @@
 """Shared UI helpers: styles, safe HTML, and running pipeline steps as subprocesses."""
+import base64
 import html
 import os
 import subprocess
 import sys
+from functools import lru_cache
+from pathlib import Path
 
 import streamlit as st
 
-from .. import db, llm, paths
+from .. import db, launcher, llm, paths
+
+LOGO_PATH = paths.PKG_DIR / "assets" / "logo.png"
+
+# The pages of the current run, by key ("setup", "stats", ...). app.py refills it on every run;
+# tabs use it to link to another page.
+PAGES: dict = {}
 
 
 def flash(message: str, scope: str) -> None:
@@ -20,6 +29,106 @@ def show_flash(scope: str) -> None:
     """Show (once) the messages stored by flash() for this scope. Call near the top of a tab."""
     for message in st.session_state.pop(f"_flash_{scope}", []):
         st.success(message)
+
+
+_KEEP = "_keep_"
+
+
+def kept(widget, label: str, key: str, *, valid=None, **kwargs):
+    """Create a keyed widget whose value survives a visit to another page.
+
+    Streamlit drops a widget's state when its page is not shown, so the value is copied to a plain
+    session key on every run and put back on the next visit. `widget` is st.text_input,
+    st.selectbox, etc.; kwargs are its arguments. When a saved value exists the `value=`/`index=`
+    defaults are left out (Streamlit rejects both). `valid`: options the saved value must be in.
+    Call forget(key) after a successful save."""
+    mem = _KEEP + key
+    if key not in st.session_state and mem in st.session_state             and (valid is None or st.session_state[mem] in valid):
+        st.session_state[key] = st.session_state[mem]
+        kwargs.pop("value", None)
+        kwargs.pop("index", None)
+    value = widget(label, key=key, **kwargs)
+    st.session_state[mem] = value
+    return value
+
+
+def forget(*keys: str) -> None:
+    """Drop the widget values (and their saved copies) so the widgets start fresh next run."""
+    for key in keys:
+        st.session_state.pop(key, None)
+        st.session_state.pop(_KEEP + key, None)
+
+
+def intro(text: str) -> None:
+    """The one plain sentence at the top of a step page: what to do here."""
+    st.markdown(f'<p class="page-intro">{esc(text)}</p>', unsafe_allow_html=True)
+
+
+@lru_cache(maxsize=1)
+def logo_data_uri() -> str:
+    """The logo as a data: URI for the HTML header ('' if the file is missing)."""
+    try:
+        return "data:image/png;base64," + base64.b64encode(LOGO_PATH.read_bytes()).decode("ascii")
+    except OSError:
+        return ""
+
+
+def can_open_folders() -> bool:
+    """True where a folder can be opened from the app (Windows)."""
+    return hasattr(os, "startfile")
+
+
+def open_folder(path) -> bool:
+    """Open a folder (or the folder of a file) in the file manager. False if that is not possible."""
+    target = Path(path)
+    folder = target if target.is_dir() else target.parent
+    if not can_open_folders() or not folder.is_dir():
+        return False
+    try:
+        os.startfile(str(folder))                    # Windows only
+    except OSError:
+        return False
+    return True
+
+
+def show_path(path, key: str) -> None:
+    """Show a full path with a button that opens its folder (the path alone where that cannot work)."""
+    st.caption(f"`{path}`")
+    if can_open_folders() and st.button("📂 Open folder", key=key):
+        if not open_folder(path):
+            st.warning("That folder does not exist yet.")
+
+
+# What each step needs before it counts as done, in order.
+STEPS = [("setup", "Setup"), ("searches", "Searches"), ("scrape", "Scrape"),
+         ("review", "Review & Score"), ("approved", "Approved & Applied")]
+
+
+def step_states(status: list[dict], counts: dict) -> list[dict]:
+    """The five steps with {key, number, name, done, state}. Pure data.
+
+    status: setup_status(); counts: db.count_by_status(). Step 1 is done once the AI key, the
+    master CV and a role profile are set; step 2 once a search exists; steps 3-5 once jobs were
+    scraped, scored and approved. `state` is "done", "current" (the first step not done) or "todo"."""
+    ok = {item["key"]: item["ok"] for item in status}
+    total = sum(counts.values())
+    done = {
+        "setup": all(ok.get(k, False) for k in ("ai_key", "master_cv", "role_profile")),
+        "searches": ok.get("search", False),
+        "scrape": total > 0,
+        "review": total - counts.get("new", 0) > 0,
+        "approved": counts.get("approved", 0) + counts.get("applied", 0) > 0,
+    }
+    steps, current_set = [], False
+    for number, (key, name) in enumerate(STEPS, start=1):
+        if done[key]:
+            state = "done"
+        elif not current_set:
+            state, current_set = "current", True
+        else:
+            state = "todo"
+        steps.append({"key": key, "number": number, "name": name, "done": done[key], "state": state})
+    return steps
 
 
 def cv_is_unchanged_sample(path: str) -> bool:
@@ -59,23 +168,35 @@ CSS = """
 html, body, [class*="css"] { font-family: 'Inter', sans-serif; }
 
 .brand-header {
-    background: linear-gradient(135deg, #0f172a 0%, #1e40af 100%);
+    background: linear-gradient(135deg, #9B7BD4 0%, #6E4BB8 100%);
     border-radius: 14px; padding: 22px 32px; margin-bottom: 1.4rem;
     display: flex; align-items: center; gap: 18px;
 }
-.brand-title { color: #ffffff; font-size: 2rem; font-weight: 700; margin: 0; letter-spacing: -0.5px; }
-.brand-sub   { color: #93c5fd; font-size: 0.95rem; margin: 4px 0 0; }
+.brand-logo  { width: 56px; height: 56px; border-radius: 13px; flex: none; box-shadow: 0 2px 8px rgba(0,0,0,.18); }
+.brand-header .brand-title { color: #ffffff; font-size: 2rem; font-weight: 700; margin: 0; letter-spacing: -0.5px; }
+.brand-header .brand-sub   { color: #f3edff; font-size: 0.95rem; margin: 4px 0 0; }
 .brand-badge {
-    background: #3b82f6; color: white; border-radius: 20px; padding: 3px 12px;
+    background: rgba(255,255,255,0.22); color: white; border-radius: 20px; padding: 3px 12px;
     font-size: 0.78rem; font-weight: 600; letter-spacing: 0.4px; margin-left: auto; white-space: nowrap;
 }
+
+.stepper { display:flex; gap:8px; margin:0 0 .6rem; flex-wrap:wrap; }
+.stepper .st-step {
+    flex:1; min-width:120px; text-align:center; padding:8px 10px; border-radius:8px; font-size:.88rem;
+    background:#f8fafc; border:1px solid #e2e8f0; color:#64748b;
+}
+.stepper .st-done    { background:#f0fdf4; border-color:#bbf7d0; color:#166534; }
+.stepper .st-current { background:#f5f0ff; border-color:#9B7BD4; color:#4c2e8f; font-weight:600; }
+.stepper .st-viewing { box-shadow: inset 0 -3px 0 #6E4BB8; }
+.stepper-todo { color:#64748b; font-size:.85rem; margin:0 0 1.1rem; }
+.page-intro { color:#475569; font-size:1rem; margin:0 0 1rem; }
 
 .stat-row { display:flex; gap:12px; margin-bottom:1.2rem; flex-wrap:wrap; }
 .stat-pill {
     background:#f1f5f9; border:1px solid #e2e8f0; border-radius:8px;
     padding:10px 18px; flex:1; min-width:110px; text-align:center;
 }
-.stat-pill .sp-val { font-size:1.6rem; font-weight:700; color:#1e40af; line-height:1; }
+.stat-pill .sp-val { font-size:1.6rem; font-weight:700; color:#6E4BB8; line-height:1; }
 .stat-pill .sp-lbl { font-size:0.72rem; color:#64748b; margin-top:2px; text-transform:uppercase; letter-spacing:.5px; }
 
 .score-badge {
@@ -88,12 +209,12 @@ html, body, [class*="css"] { font-family: 'Inter', sans-serif; }
 
 .section-heading {
     font-size:1.05rem; font-weight:600; color:#1e293b;
-    border-left:4px solid #3b82f6; padding-left:10px; margin:1.2rem 0 0.6rem;
+    border-left:4px solid #9B7BD4; padding-left:10px; margin:1.2rem 0 0.6rem;
 }
 
-.step-box { background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:14px 18px; margin-bottom:12px; }
-.step-num { font-size:0.75rem; font-weight:700; color:#3b82f6; text-transform:uppercase; letter-spacing:.6px; }
-.step-title { font-size:1rem; font-weight:600; color:#1e3a8a; margin:2px 0 4px; }
+.step-box { background:#f5f0ff; border:1px solid #ddd0f5; border-radius:8px; padding:14px 18px; margin-bottom:12px; }
+.step-num { font-size:0.75rem; font-weight:700; color:#6E4BB8; text-transform:uppercase; letter-spacing:.6px; }
+.step-title { font-size:1rem; font-weight:600; color:#3b2670; margin:2px 0 4px; }
 .step-desc  { font-size:0.85rem; color:#475569; }
 
 .tag { border-radius:4px; padding:2px 8px; font-size:0.78rem; font-weight:600; margin-right:4px; display:inline-block; }
@@ -103,7 +224,7 @@ html, body, [class*="css"] { font-family: 'Inter', sans-serif; }
 .kw-hit  { background:#dcfce7; color:#166534; }
 .kw-miss { background:#fee2e2; color:#991b1b; }
 .jp-footer { color:#64748b; font-size:0.82rem; text-align:center; margin-top:2.5rem; }
-.jp-footer a { color:#1e40af; text-decoration:none; }
+.jp-footer a { color:#6E4BB8; text-decoration:none; }
 </style>
 """
 
@@ -138,17 +259,26 @@ def _env() -> dict:
 
 
 def run_module(module: str, args: list[str] | None = None, timeout: int = 300) -> str:
-    """Run `python -m <module>` and return its combined output."""
+    """Run `python -m <module>` and return its combined output.
+
+    The process is registered with the launcher so that Quit can stop it."""
     cmd = [sys.executable, "-m", module] + list(args or [])
+    proc = subprocess.Popen(cmd, cwd=str(paths.REPO_ROOT), env=_env(), stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+    launcher.register_child(proc)
     try:
-        result = subprocess.run(cmd, cwd=str(paths.REPO_ROOT), env=_env(), capture_output=True,
-                                text=True, encoding="utf-8", errors="replace", timeout=timeout)
+        stdout, stderr = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.communicate()
         return f"ERROR: timed out after {timeout // 60} minute(s)."
-    return (result.stdout or "") + (result.stderr or "")
+    finally:
+        launcher.unregister_child(proc)
+    return (stdout or "") + (stderr or "")
 
 
 def start_module(module: str, args: list[str] | None = None) -> None:
-    """Start `python -m <module>` without waiting for it."""
-    subprocess.Popen([sys.executable, "-m", module] + list(args or []),
-                     cwd=str(paths.REPO_ROOT), env=_env())
+    """Start `python -m <module>` without waiting for it (Quit stops it if it still runs)."""
+    proc = subprocess.Popen([sys.executable, "-m", module] + list(args or []),
+                            cwd=str(paths.REPO_ROOT), env=_env())
+    launcher.register_child(proc)

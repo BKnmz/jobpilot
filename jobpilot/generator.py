@@ -8,6 +8,10 @@ Output:
     cv_outputs/company_title_tailored.docx
     Prints the output path on success.
 
+Look (matches the reference template): Calibri on A4 with 0.5" margins. Name 18 pt bold centred,
+contact line 9 pt centred, headline 10 pt centred with a rule below, section headings 10 pt
+UPPERCASE with a rule below, body 9 pt, real Word bullets.
+
 Requires: pip install python-docx
 """
 
@@ -15,70 +19,91 @@ import sys
 import os
 import re
 from docx import Document
-from docx.shared import Pt, Cm, RGBColor
-from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.shared import Pt, Cm, Inches, RGBColor
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_TAB_ALIGNMENT
 from docx.oxml.ns import qn
 from docx.oxml import OxmlElement
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
 
 from . import languages
 
+FONT = "Calibri"
+NAME_PT, HEADLINE_PT, HEADING_PT, BODY_PT, CONTACT_PT = 18, 10, 10, 9, 9
+HEADING_COLOR = RGBColor(0x11, 0x11, 0x11)
+RULE_COLOR = "111111"
+PAGE_W_CM, PAGE_H_CM = 21.0, 29.7
+MARGIN_IN = 0.5
+
 
 # ---------------------------------------------------------------------------
 # Document style setup
 # ---------------------------------------------------------------------------
 
-def _setup_document(margins_cm: tuple = (1.2, 1.2, 1.4, 1.4)) -> Document:
-    """New A4 document with JobPilot's styles. margins_cm = (top, bottom, left, right)."""
+def _style_font(style, size: float, bold: bool | None = None, color: RGBColor | None = None) -> None:
+    """Set a style's font to Calibri and drop the theme font override that would beat it in Word."""
+    style.font.name = FONT
+    style.font.size = Pt(size)
+    if bold is not None:
+        style.font.bold = bold
+    style.font.underline = False
+    style.font.color.rgb = color or RGBColor(0, 0, 0)
+    rfonts = style.element.rPr.find(qn("w:rFonts"))
+    if rfonts is not None:
+        for attr in ("w:asciiTheme", "w:hAnsiTheme", "w:eastAsiaTheme", "w:cstheme"):
+            rfonts.attrib.pop(qn(attr), None)
+        rfonts.set(qn("w:eastAsia"), FONT)
+        rfonts.set(qn("w:cs"), FONT)
+
+
+def text_width_cm(doc) -> float:
+    """Width between the margins of the first section, in cm."""
+    section = doc.sections[0]
+    return (section.page_width - section.left_margin - section.right_margin) / 360000
+
+
+def _setup_document(margins_cm: tuple | None = None) -> Document:
+    """New A4 document with JobPilot's styles.
+
+    margins_cm = (top, bottom, left, right); the default is the CV's 0.5 inch on every side."""
     doc = Document()
-    top, bottom, left, right = margins_cm
 
-    # A4 page; the default tight margins help a CV fit on two pages
     for section in doc.sections:
-        section.page_width  = int(21.0 * 914400 / 2.54)
-        section.page_height = int(29.7 * 914400 / 2.54)
-        section.top_margin    = Cm(top)
-        section.bottom_margin = Cm(bottom)
-        section.left_margin   = Cm(left)
-        section.right_margin  = Cm(right)
+        section.page_width  = Cm(PAGE_W_CM)
+        section.page_height = Cm(PAGE_H_CM)
+        if margins_cm is None:
+            section.top_margin = section.bottom_margin = Inches(MARGIN_IN)
+            section.left_margin = section.right_margin = Inches(MARGIN_IN)
+        else:
+            top, bottom, left, right = margins_cm
+            section.top_margin    = Cm(top)
+            section.bottom_margin = Cm(bottom)
+            section.left_margin   = Cm(left)
+            section.right_margin  = Cm(right)
 
-    # Normal style
     normal = doc.styles["Normal"]
-    normal.font.name = "Calibri"
-    normal.font.size = Pt(10)
+    _style_font(normal, BODY_PT)
     normal.paragraph_format.space_before = Pt(0)
     normal.paragraph_format.space_after  = Pt(2)
 
-    # Heading 2 — section titles
+    # Heading 2: section titles
     h2 = doc.styles["Heading 2"]
-    h2.font.name  = "Calibri"
-    h2.font.size  = Pt(11)
-    h2.font.bold  = True
-    h2.font.color.rgb = RGBColor(0, 0, 0)
-    h2.font.underline = False
-    h2.paragraph_format.space_before = Pt(7)
-    h2.paragraph_format.space_after  = Pt(1)
+    _style_font(h2, HEADING_PT, bold=True, color=HEADING_COLOR)
+    h2.paragraph_format.space_before = Pt(8)
+    h2.paragraph_format.space_after  = Pt(3)
+    h2.paragraph_format.keep_with_next = True
 
-    # Heading 3 — candidate name
+    # Heading 3: candidate name
     h3 = doc.styles["Heading 3"]
-    h3.font.name  = "Calibri"
-    h3.font.size  = Pt(16)
-    h3.font.bold  = True
-    h3.font.color.rgb = RGBColor(0, 0, 0)
-    h3.font.underline = False
+    _style_font(h3, NAME_PT, bold=True)
     h3.paragraph_format.space_before = Pt(0)
-    h3.paragraph_format.space_after  = Pt(1)
+    h3.paragraph_format.space_after  = Pt(2)
+    h3.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.CENTER
 
-    # List Paragraph — bullets
-    if "List Paragraph" in [s.name for s in doc.styles]:
-        lp = doc.styles["List Paragraph"]
-    else:
-        lp = doc.styles.add_style("List Paragraph", 1)
-    lp.font.name = "Calibri"
-    lp.font.size = Pt(10)
-    lp.paragraph_format.left_indent   = Cm(0.4)
-    lp.paragraph_format.space_before  = Pt(0)
-    lp.paragraph_format.space_after   = Pt(1)
+    # List Bullet: real Word bullets (the style carries the numbering)
+    bullet = doc.styles["List Bullet"]
+    _style_font(bullet, BODY_PT)
+    bullet.paragraph_format.space_before = Pt(0)
+    bullet.paragraph_format.space_after  = Pt(1)
 
     return doc
 
@@ -95,7 +120,7 @@ def _add_bottom_border(paragraph):
     bottom.set(qn("w:val"), "single")
     bottom.set(qn("w:sz"), "4")
     bottom.set(qn("w:space"), "1")
-    bottom.set(qn("w:color"), "000000")
+    bottom.set(qn("w:color"), RULE_COLOR)
     pBdr.append(bottom)
     pPr.append(pBdr)
 
@@ -104,7 +129,7 @@ def _add_bottom_border(paragraph):
 # Hyperlink helper
 # ---------------------------------------------------------------------------
 
-def _add_hyperlink_run(paragraph, text, url, font_size=Pt(10), color=None):
+def _add_hyperlink_run(paragraph, text, url, font_size=Pt(CONTACT_PT), color=None):
     """Append a hyperlinked run to an existing paragraph."""
     part = paragraph.part
     r_id = part.relate_to(url, RT.HYPERLINK, is_external=True)
@@ -117,8 +142,8 @@ def _add_hyperlink_run(paragraph, text, url, font_size=Pt(10), color=None):
 
     # Font
     rFonts = OxmlElement("w:rFonts")
-    rFonts.set(qn("w:ascii"), "Calibri")
-    rFonts.set(qn("w:hAnsi"), "Calibri")
+    rFonts.set(qn("w:ascii"), FONT)
+    rFonts.set(qn("w:hAnsi"), FONT)
     rPr.append(rFonts)
 
     sz = OxmlElement("w:sz")
@@ -145,12 +170,13 @@ def _add_hyperlink_run(paragraph, text, url, font_size=Pt(10), color=None):
     paragraph._p.append(hyperlink)
 
 
-def _plain_run(paragraph, text, font_size=Pt(10), color=None, bold=False):
-    """Append a plain (non-hyperlinked) run to a paragraph."""
+def _plain_run(paragraph, text, font_size=Pt(BODY_PT), color=None, bold=False, italic=False):
+    """Append a plain (non-hyperlinked) Calibri run to a paragraph."""
     run = paragraph.add_run(text)
-    run.font.name = "Calibri"
+    run.font.name = FONT
     run.font.size = font_size
     run.bold = bold
+    run.italic = italic
     if color:
         run.font.color.rgb = color
     return run
@@ -158,16 +184,18 @@ def _plain_run(paragraph, text, font_size=Pt(10), color=None, bold=False):
 
 def _render_contact_line(doc, contact_str):
     """
-    Render the contact line with clickable hyperlinks for email,
+    Render the contact line (9 pt, centred) with clickable hyperlinks for email,
     LinkedIn profile, and personal website.
     Format: City | Phone | email@... | linkedin.com/... | website.me
     """
     p = doc.add_paragraph(style="Normal")
-    p.paragraph_format.space_after = Pt(1)
+    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p.paragraph_format.space_after = Pt(2)
 
     parts = [s.strip() for s in contact_str.split("|")]
     separator = "  |  "
     gray = RGBColor(60, 60, 60)
+    size = Pt(CONTACT_PT)
 
     for i, part in enumerate(parts):
         prefix = separator if i > 0 else ""
@@ -175,19 +203,19 @@ def _render_contact_line(doc, contact_str):
         # Email
         if "@" in part and "." in part:
             if prefix:
-                _plain_run(p, prefix, font_size=Pt(10), color=gray)
-            _add_hyperlink_run(p, part, f"mailto:{part}", font_size=Pt(10), color="0563C1")
+                _plain_run(p, prefix, font_size=size, color=gray)
+            _add_hyperlink_run(p, part, f"mailto:{part}", font_size=size, color="0563C1")
 
         # LinkedIn or other URL-like (contains .com, .de, .me etc. but no @)
         elif re.search(r'\b(linkedin\.com|\.me|\.de|\.io|\.net|\.org)\b', part, re.IGNORECASE):
             url = part if part.startswith("http") else f"https://{part}"
             if prefix:
-                _plain_run(p, prefix, font_size=Pt(10), color=gray)
-            _add_hyperlink_run(p, part, url, font_size=Pt(10), color="0563C1")
+                _plain_run(p, prefix, font_size=size, color=gray)
+            _add_hyperlink_run(p, part, url, font_size=size, color="0563C1")
 
         # Plain text (city, phone)
         else:
-            _plain_run(p, prefix + part, font_size=Pt(10), color=gray)
+            _plain_run(p, prefix + part, font_size=size, color=gray)
 
 
 # ---------------------------------------------------------------------------
@@ -275,16 +303,18 @@ def _parse(text: str) -> dict:
 # ---------------------------------------------------------------------------
 
 def _add_section_heading(doc, title):
-    p = doc.add_paragraph(title, style="Heading 2")
-    # Explicitly set paragraph spacing (not just style)
-    p.paragraph_format.space_before = Pt(7)
-    p.paragraph_format.space_after = Pt(2)
-    # Ensure runs inherit heading style properties
-    for run in p.runs:
-        run.font.name = "Calibri"
-        run.font.size = Pt(11)
-        run.font.bold = True
+    p = doc.add_paragraph(style="Heading 2")
+    p.paragraph_format.space_before = Pt(8)
+    p.paragraph_format.space_after = Pt(3)
+    _plain_run(p, title.upper(), font_size=Pt(HEADING_PT), color=HEADING_COLOR, bold=True)
     _add_bottom_border(p)
+    return p
+
+
+def _add_bullet(doc, text):
+    """A real Word bullet (List Bullet style) with Calibri 9 pt text."""
+    p = doc.add_paragraph(style="List Bullet")
+    _plain_run(p, text)
     return p
 
 
@@ -295,6 +325,7 @@ def _add_experience_section(doc, lines):
         r'Oca|Şub|Nis|Haz|Tem|Ağu|Eyl|Eki|Kas|Ara|'
         r'\d{4}|Heute|Present|Halen|Günümüz)\b', re.IGNORECASE
     )
+    right_edge = Cm(text_width_cm(doc))
 
     i = 0
     while i < len(lines):
@@ -305,11 +336,7 @@ def _add_experience_section(doc, lines):
             continue
 
         if line.startswith("- "):
-            p = doc.add_paragraph(style="List Paragraph")
-            p.paragraph_format.left_indent = Cm(0.4)
-            run = p.add_run("- " + _strip_md(line[2:]))
-            run.font.name = "Calibri"
-            run.font.size = Pt(10)
+            _add_bullet(doc, _strip_md(line[2:]))
             i += 1
             continue
 
@@ -320,33 +347,29 @@ def _add_experience_section(doc, lines):
             next_line = _strip_md(next_line).replace(" · ", " | ")
 
         if "|" in line and not line.startswith("- ") and (date_pattern.search(next_line) or "|" in next_line):
-            # Company | Location line
+            # Company | Location line: company in bold, location plain
             p = doc.add_paragraph(style="Normal")
             p.paragraph_format.space_before = Pt(5)
             p.paragraph_format.space_after  = Pt(1)
-            run = p.add_run(line)
-            run.bold = True
-            run.font.name = "Calibri"
-            run.font.size = Pt(10)
+            company, location = (part.strip() for part in line.split("|", 1))
+            _plain_run(p, company, bold=True)
+            if location:
+                _plain_run(p, " | " + location)
             i += 1
         elif date_pattern.search(line) and "|" in line and i > 0:
-            # Position | Date line
+            # Role | Dates line: role in italic, dates right-aligned on the same line
             p = doc.add_paragraph(style="Normal")
             p.paragraph_format.space_before = Pt(0)
             p.paragraph_format.space_after  = Pt(1)
-            parts = line.split("|", 1)
-            run1 = p.add_run(parts[0].strip())
-            run1.italic = True
-            run1.font.name = "Calibri"
-            run1.font.size = Pt(10)
-            if len(parts) > 1:
-                run2 = p.add_run("  |  " + parts[1].strip())
-                run2.font.name = "Calibri"
-                run2.font.size = Pt(9)
-                run2.font.color.rgb = RGBColor(80, 80, 80)
+            role, dates = (part.strip() for part in line.rsplit("|", 1))
+            _plain_run(p, role, italic=True)
+            if dates:
+                p.paragraph_format.tab_stops.add_tab_stop(right_edge, WD_TAB_ALIGNMENT.RIGHT)
+                _plain_run(p, "\t" + dates, color=RGBColor(80, 80, 80))
             i += 1
         else:
-            p = doc.add_paragraph(line, style="Normal")
+            p = doc.add_paragraph(style="Normal")
+            _plain_run(p, line)
             i += 1
 
 
@@ -356,41 +379,24 @@ def _add_simple_section(doc, lines):
         if not line.strip():
             continue
         if line.startswith("- "):
-            p = doc.add_paragraph(style="List Paragraph")
-            p.paragraph_format.left_indent = Cm(0.4)
-            run = p.add_run("- " + line[2:])
-            run.font.name = "Calibri"
-            run.font.size = Pt(10)
+            _add_bullet(doc, line[2:])
         else:
             bold_match = re.match(r'^\*\*(.+?)\*\*:?\s*(.*)', line)
             if bold_match:
                 p = doc.add_paragraph(style="Normal")
                 # Avoid double colons if the bold text ends with :
                 bold_text = bold_match.group(1).rstrip(':')
-                rl = p.add_run(bold_text + ": ")
-                rl.bold = True
-                rl.font.name = "Calibri"
-                rl.font.size = Pt(10)
+                _plain_run(p, bold_text + ": ", bold=True)
                 if bold_match.group(2):
-                    rr = p.add_run(bold_match.group(2))
-                    rr.font.name = "Calibri"
-                    rr.font.size = Pt(10)
+                    _plain_run(p, bold_match.group(2))
             else:
                 colon_match = re.match(r'^([^:\n]{3,40}):\s+(.+)', line)
+                p = doc.add_paragraph(style="Normal")
                 if colon_match and len(colon_match.group(1).split()) <= 5:
-                    p = doc.add_paragraph(style="Normal")
-                    rl = p.add_run(colon_match.group(1) + ": ")
-                    rl.bold = True
-                    rl.font.name = "Calibri"
-                    rl.font.size = Pt(10)
-                    rr = p.add_run(colon_match.group(2))
-                    rr.font.name = "Calibri"
-                    rr.font.size = Pt(10)
+                    _plain_run(p, colon_match.group(1) + ": ", bold=True)
+                    _plain_run(p, colon_match.group(2))
                 else:
-                    p = doc.add_paragraph(line, style="Normal")
-                    for run in p.runs:
-                        run.font.name = "Calibri"
-                        run.font.size = Pt(10)
+                    _plain_run(p, line)
 
 
 # ---------------------------------------------------------------------------
@@ -410,23 +416,20 @@ def render(md_path: str) -> str:
 
     # --- Header ---
     if data["name"]:
-        p = doc.add_paragraph(data["name"], style="Heading 3")
+        p = doc.add_paragraph(style="Heading 3")
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
         p.paragraph_format.space_after = Pt(2)
-        for run in p.runs:
-            run.font.name = "Calibri"
-            run.font.size = Pt(16)
-            run.font.bold = True
+        _plain_run(p, data["name"], font_size=Pt(NAME_PT), bold=True)
 
     if data["contact"]:
         _render_contact_line(doc, data["contact"])
 
     if data["headline"]:
         p = doc.add_paragraph(style="Normal")
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
         p.paragraph_format.space_after = Pt(4)
-        run = p.add_run(data["headline"])
-        run.font.name = "Calibri"
-        run.font.size = Pt(10)
-        run.bold = True
+        _plain_run(p, data["headline"], font_size=Pt(HEADLINE_PT), bold=True)
+        _add_bottom_border(p)
 
     # --- Sections ---
     experience_keys = languages.experience_headings()
@@ -459,10 +462,7 @@ def render(md_path: str) -> str:
         p = doc.add_paragraph(style="Normal")
         p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
         p.paragraph_format.space_before = Pt(8)
-        run = p.add_run(footer_text)
-        run.font.name = "Calibri"
-        run.font.size = Pt(9)
-        run.font.color.rgb = RGBColor(100, 100, 100)
+        _plain_run(p, footer_text, color=RGBColor(100, 100, 100))
 
     # --- Save ---
     out_path = os.path.splitext(md_path)[0] + ".docx"

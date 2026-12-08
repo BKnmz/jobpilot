@@ -3,8 +3,9 @@ import os
 
 import streamlit as st
 
-from ... import cv_import, db, languages, llm, paths
-from ..common import cv_is_unchanged_sample, flash, heading, show_flash
+from ... import cv_import, db, languages, launcher, llm, paths
+from .. import common
+from ..common import cv_is_unchanged_sample, flash, forget, heading, intro, kept, show_flash
 
 _CONTACT_LABELS = {
     "full_name": ("Full name", "Jane Doe"),
@@ -14,6 +15,19 @@ _CONTACT_LABELS = {
     "linkedin_url": ("LinkedIn", "linkedin.com/in/janedoe"),
     "website": ("Website (optional)", "janedoe.dev"),
 }
+
+
+def _files_section() -> None:
+    """Where everything JobPilot saves lives, and where to delete it again."""
+    col_path, col_open = st.columns([5, 1], vertical_alignment="center")
+    col_path.markdown(f"Your files are in `{paths.HOME}`")
+    if common.can_open_folders() and col_open.button("📂 Open", key="open_home", width="stretch"):
+        common.open_folder(paths.HOME)
+    if launcher.is_onedrive(paths.HOME):
+        st.caption("Your data folder is synced by OneDrive; that is fine, but close JobPilot before "
+                   "syncing on another PC.")
+    if "stats" in common.PAGES:
+        st.page_link(common.PAGES["stats"], label="Delete jobs or start over: Stats → Manage data")
 
 
 def _ai_section() -> None:
@@ -33,11 +47,13 @@ def _ai_section() -> None:
 
     for provider in available.values():
         current = provider.api_key()
-        with st.form(f"key_form_{provider.name}"):
+        with st.container(border=True):
             st.caption(f"{provider.label} — get a key at {provider.key_url}. {provider.key_hint}")
-            new_key = st.text_input(provider.env_key, value=current, type="password")
-            if st.form_submit_button(f"💾 Save {provider.label} key", width="stretch"):
+            key_field = f"api_key_{provider.name}"
+            new_key = kept(st.text_input, provider.env_key, key_field, value=current, type="password")
+            if st.button(f"💾 Save {provider.label} key", key=f"save_key_{provider.name}", width="stretch"):
                 paths.save_env_value(provider.env_key, new_key.strip())
+                forget(key_field)
                 st.session_state.pop("model_list", None)
                 flash("Key saved to the .env file in your data folder.", "settings")
                 st.rerun()
@@ -92,14 +108,16 @@ def _contact_section() -> None:
     st.markdown("#### Contact details")
     st.caption("Used in the header of generated CVs. Leave empty to take them from your master CV.")
     current = db.get_profile()
-    with st.form("contact_form"):
+    with st.container(border=True):
         cols = st.columns(2)
         values = {}
         for i, (field, (label, placeholder)) in enumerate(_CONTACT_LABELS.items()):
-            values[field] = cols[i % 2].text_input(label, value=current.get(field, ""),
-                                                   placeholder=placeholder)
-        if st.form_submit_button("💾 Save contact details", width="stretch"):
+            with cols[i % 2]:
+                values[field] = kept(st.text_input, label, f"contact_{field}",
+                                     value=current.get(field, ""), placeholder=placeholder)
+        if st.button("💾 Save contact details", key="save_contact", width="stretch"):
             db.set_profile_fields(values)
+            forget(*(f"contact_{field}" for field in _CONTACT_LABELS))
             flash("Saved.", "settings")
             st.rerun()
 
@@ -134,12 +152,13 @@ def _cv_section() -> None:
         st.error(f"✗ CV not found: `{current}`")
 
     with st.expander("Advanced: use a CV file from another folder"):
-        with st.form("cv_path_form"):
-            new_path = st.text_input("Absolute path to master CV", value=db.get_setting("master_cv_path", ""),
+        with st.container(border=True):
+            new_path = kept(st.text_input, "Absolute path to master CV", "cv_path_input", value=db.get_setting("master_cv_path", ""),
                                      placeholder=r"e.g. C:\Users\you\Documents\my_cv.md",
                                      help="A markdown file. Leave blank to use master_cv.md in your data folder.")
-            if st.form_submit_button("💾 Save path", width="stretch"):
+            if st.button("💾 Save path", key="save_cv_path", width="stretch"):
                 db.set_setting("master_cv_path", new_path.strip())
+                forget("cv_path_input")
                 flash("Path saved.", "settings")
                 st.rerun()
 
@@ -153,35 +172,42 @@ def _cv_section() -> None:
         st.rerun()
 
 
+_PROFILE_FIELDS = ("name", "keywords", "headline", "focus", "cert_tags", "cv_path")
+
+
 def _profile_form(profile: dict | None) -> None:
     pid = profile["id"] if profile else None
     p = profile or {}
-    with st.form(f"role_profile_form_{pid or 'new'}", clear_on_submit=profile is None):
-        name = st.text_input("Name", value=p.get("name", ""), placeholder="e.g. Data Analyst")
-        keywords = st.text_input(
-            "Keywords that identify this kind of job", value=p.get("keywords", ""),
+    k = {f: f"rp_{pid or 'new'}_{f}" for f in _PROFILE_FIELDS}       # widget keys, one set per profile
+    with st.container(border=True):
+        name = kept(st.text_input, "Name", k["name"], value=p.get("name", ""), placeholder="e.g. Data Analyst")
+        keywords = kept(
+            st.text_input, "Keywords that identify this kind of job", k["keywords"],
+            value=p.get("keywords", ""),
             placeholder="e.g. SQL, Power BI, reporting, analytics, dashboards",
             help="The scorer uses these to decide which role profile a job belongs to.")
-        headline = st.text_input("CV headline", value=p.get("headline", ""),
-                                 placeholder="e.g. Data Analyst | Business Intelligence")
-        focus = st.text_area(
-            "What the CV should emphasise for this role", value=p.get("focus", ""), height=110,
+        headline = kept(st.text_input, "CV headline", k["headline"], value=p.get("headline", ""),
+                        placeholder="e.g. Data Analyst | Business Intelligence")
+        focus = kept(
+            st.text_area, "What the CV should emphasise for this role", k["focus"],
+            value=p.get("focus", ""), height=110,
             placeholder="e.g. Lead with analytics projects. Put data skills first. "
                         "Front-load bullets with measurable results.")
-        cert_tags = st.text_input("Certificate tags", value=p.get("cert_tags", ""),
-                                  placeholder="e.g. data, analytics",
-                                  help="Certificates with one of these tags are listed in the CV.")
+        cert_tags = kept(st.text_input, "Certificate tags", k["cert_tags"], value=p.get("cert_tags", ""),
+                         placeholder="e.g. data, analytics",
+                         help="Certificates with one of these tags are listed in the CV.")
         with st.expander("Advanced"):
-            cv_path = st.text_input("Own source CV (optional)", value=p.get("cv_path", ""),
-                                    placeholder="absolute path; blank = master CV")
-        if st.form_submit_button("💾 Save role profile" if profile else "➕ Add role profile",
-                                 width="stretch"):
+            cv_path = kept(st.text_input, "Own source CV (optional)", k["cv_path"],
+                           value=p.get("cv_path", ""), placeholder="absolute path; blank = master CV")
+        if st.button("💾 Save role profile" if profile else "➕ Add role profile",
+                     key=f"save_rp_{pid or 'new'}", width="stretch"):
             if not name.strip():
                 st.error("Give the role profile a name.")
             else:
                 db.save_role_profile(pid, name=name, keywords=keywords, headline=headline,
                                      focus=focus, cert_tags=cert_tags, cv_path=cv_path,
                                      slug=p.get("slug", ""))
+                forget(*k.values())
                 flash("Saved.", "settings")
                 st.rerun()
 
@@ -195,6 +221,7 @@ def _run_suggestion() -> bool:
             cv_text = f.read()
         with st.spinner("Reading your CV..."):
             st.session_state["profile_suggestions"] = llm.suggest_role_profiles(cv_text)
+        _forget_suggestions(3)
         st.session_state.pop("suggest_error", None)
         return True
     except Exception as exc:
@@ -218,21 +245,22 @@ def _suggest_section() -> None:
         suggestions = st.session_state.get("profile_suggestions") or []
         if not suggestions:
             return
-        with st.form("profile_suggestions_form"):
+        with st.container(border=True):
             picks = []
             for i, s in enumerate(suggestions):
                 st.markdown(f"**Suggestion {i + 1}**")
-                keep = st.checkbox("Use this profile", value=True, key=f"sug_keep_{i}")
+                keep = kept(st.checkbox, "Use this profile", f"sug_keep_{i}", value=True)
                 values = {
-                    "name": st.text_input("Name", s["name"], key=f"sug_name_{i}"),
-                    "keywords": st.text_input("Keywords", s["keywords"], key=f"sug_kw_{i}"),
-                    "headline": st.text_input("CV headline", s["headline"], key=f"sug_head_{i}"),
-                    "focus": st.text_area("What the CV should emphasise", s["focus"], height=90,
-                                          key=f"sug_focus_{i}"),
-                    "cert_tags": st.text_input("Certificate tags", s["cert_tags"], key=f"sug_tags_{i}"),
+                    "name": kept(st.text_input, "Name", f"sug_name_{i}", value=s["name"]),
+                    "keywords": kept(st.text_input, "Keywords", f"sug_kw_{i}", value=s["keywords"]),
+                    "headline": kept(st.text_input, "CV headline", f"sug_head_{i}", value=s["headline"]),
+                    "focus": kept(st.text_area, "What the CV should emphasise", f"sug_focus_{i}",
+                                  value=s["focus"], height=90),
+                    "cert_tags": kept(st.text_input, "Certificate tags", f"sug_tags_{i}",
+                                      value=s["cert_tags"]),
                 }
                 picks.append((keep, values))
-            if st.form_submit_button("💾 Save selected profiles", width="stretch"):
+            if st.button("💾 Save selected profiles", key="save_suggestions", width="stretch"):
                 existing = {p["name"].strip().lower() for p in db.get_role_profiles(active_only=False)}
                 saved = 0
                 for keep, values in picks:
@@ -241,9 +269,17 @@ def _suggest_section() -> None:
                         db.save_role_profile(None, **values)
                         existing.add(name.lower())
                         saved += 1
+                _forget_suggestions(len(suggestions))
                 st.session_state.pop("profile_suggestions", None)
                 st.session_state["suggest_saved"] = saved
                 st.rerun()
+
+
+def _forget_suggestions(count: int) -> None:
+    """Clear the edit fields of the suggestion list (new suggestions start from their own text)."""
+    for i in range(max(count, 3)):
+        forget(*(f"{prefix}_{i}" for prefix in ("sug_keep", "sug_name", "sug_kw", "sug_head",
+                                                 "sug_focus", "sug_tags")))
 
 
 def _sample_offer(profiles: list[dict]) -> None:
@@ -306,8 +342,9 @@ def _profiles_section() -> None:
 
 def render() -> None:
     heading("1 Setup")
+    intro("Set up your AI key and your CV, then create a role profile for each kind of job you want.")
     show_flash("settings")
-    st.caption(f"Data folder: `{paths.HOME}`")
+    _files_section()
     _ai_section()
     st.divider()
     _contact_section()

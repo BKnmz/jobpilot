@@ -27,7 +27,7 @@ dev = ["pytest>=8.0"]
 include = ["jobpilot*"]
 
 [tool.setuptools.package-data]
-jobpilot = ["sample_profile.json", "sample_cv.md"]
+jobpilot = ["sample_profile.json", "sample_cv.md", "assets/*.png"]
 
 
 [tool.pytest.ini_options]

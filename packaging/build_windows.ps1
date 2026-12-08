@@ -94,9 +94,11 @@ Copy-Item (Join-Path $Src "app.py") $Out
 Copy-Item (Join-Path $Src ".env.example") $Out
 Copy-Item (Join-Path $PSScriptRoot "launcher.pyw") $Out
 Copy-Item (Join-Path $PSScriptRoot "jobpilot.ico") $Out
+New-Item -ItemType Directory -Force (Join-Path $Out ".streamlit") | Out-Null
+Copy-Item (Join-Path $Src ".streamlit\config.toml") (Join-Path $Out ".streamlit")
 
 # 5. Smoke test: the package imports from the embedded Python
-Invoke-Native $Py -c "import jobpilot.ui.app, streamlit, playwright; print('import ok')"
+Invoke-Native $Py -c "import jobpilot.ui.app, jobpilot.launcher, streamlit, playwright; print('import ok')"
 
 $size = (Get-ChildItem $Out -Recurse -File | Measure-Object Length -Sum).Sum / 1MB
 Write-Host ("== Done: {0} ({1:N0} MB), version {2}" -f $Out, $size, $version)

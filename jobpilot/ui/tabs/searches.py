@@ -2,15 +2,33 @@
 import streamlit as st
 
 from ... import db, languages
-from ..common import flash, heading, profile_labels, show_flash
+from ..common import flash, forget, heading, intro, kept, profile_labels, show_flash
+
+
+def _delete_prompt(search: dict, count: int) -> None:
+    """Ask whether the jobs this search found should go with it (jobs marked applied always stay)."""
+    noun = "job" if count == 1 else "jobs"
+    st.warning(f"Also delete the {count} {noun} this search found that you have not applied to?")
+    yes, no, cancel, _ = st.columns([1.4, 1.4, 1, 4])
+    if yes.button("Yes, delete them", key=f"del_yes_{search['id']}", type="primary"):
+        removed = db.delete_unapplied_jobs_of_search(search["id"])
+        db.delete_search(search["id"])
+        st.session_state.pop("del_search_ask", None)
+        flash(f"Deleted the search {search['label']} and {removed} {noun}.", "searches")
+        st.rerun()
+    if no.button("No, keep the jobs", key=f"del_no_{search['id']}"):
+        db.delete_search(search["id"])
+        st.session_state.pop("del_search_ask", None)
+        flash(f"Deleted the search {search['label']}. Its jobs are kept.", "searches")
+        st.rerun()
+    if cancel.button("Cancel", key=f"del_cancel_{search['id']}"):
+        st.session_state.pop("del_search_ask", None)
+        st.rerun()
 
 
 def render() -> None:
-    heading("Search Configuration")
-    st.caption(
-        "Add the search URLs you set up on LinkedIn and Stepstone. "
-        "Tag each with a role profile and language so scraped jobs are categorised automatically."
-    )
+    heading("2 Searches")
+    intro("Paste the link of a job search you made on LinkedIn or Stepstone, and pick the role profile it is for.")
     show_flash("searches")
     labels = profile_labels()
 
@@ -33,8 +51,13 @@ def render() -> None:
                 db.reset_search_opened(s["id"])
                 st.rerun()
             if cols[8].button("🗑", key=f"del_{s['id']}"):
-                db.delete_search(s["id"])
+                if db.count_unapplied_jobs_of_search(s["id"]):
+                    st.session_state["del_search_ask"] = s["id"]
+                else:
+                    db.delete_search(s["id"])
                 st.rerun()
+            if st.session_state.get("del_search_ask") == s["id"]:
+                _delete_prompt(s, db.count_unapplied_jobs_of_search(s["id"]))
         st.divider()
     else:
         st.info("No searches configured yet. Add one below.")
@@ -44,18 +67,22 @@ def render() -> None:
         st.warning("Create your role profiles first: 1 Setup → Role profiles. JobPilot can suggest them from your CV.")
         return
 
-    # The form is only reset after a successful insert: bumping the counter gives it fresh widgets.
+    # Typed input survives validation errors and visits to other pages (see common.kept). After a
+    # successful add the counter is bumped, which gives the fields fresh keys and so empties them.
     n = st.session_state.get("add_search_n", 0)
-    with st.form(f"add_search_form_{n}"):
+    field = {name: f"add_search_{name}_{n}" for name in ("label", "platform", "role", "lang", "url")}
+    with st.container(border=True):
         col_a, col_b, col_c, col_d = st.columns([2, 2, 1.5, 1])
-        label_in = col_a.text_input("Label", placeholder="e.g. LinkedIn Analyst Germany", key=f"add_search_label_{n}")
-        platform_in = col_b.selectbox("Platform", ["linkedin", "stepstone"])
-        role_in = col_c.selectbox("Role profile", list(labels), format_func=lambda pid: labels[pid])
-        lang_in = col_d.selectbox("CV language", db.get_enabled_languages(),
-                                  format_func=lambda c: languages.get(c).native)
-        url_in = st.text_input("Search URL", placeholder="Paste the full search URL from your browser",
-                                   key=f"add_search_url_{n}")
-        if st.form_submit_button("Add Search", width="stretch"):
+        label_in = kept(col_a.text_input, "Label", field["label"], placeholder="e.g. LinkedIn Analyst Germany")
+        platform_in = kept(col_b.selectbox, "Platform", field["platform"], options=["linkedin", "stepstone"],
+                           valid=["linkedin", "stepstone"])
+        role_in = kept(col_c.selectbox, "Role profile", field["role"], options=list(labels),
+                       format_func=lambda pid: labels[pid], valid=list(labels))
+        lang_in = kept(col_d.selectbox, "CV language", field["lang"], options=db.get_enabled_languages(),
+                       format_func=lambda c: languages.get(c).native, valid=db.get_enabled_languages())
+        url_in = kept(st.text_input, "Search URL", field["url"],
+                      placeholder="Paste the full search URL from your browser")
+        if st.button("Add Search", key=f"add_search_btn_{n}", width="stretch"):
             if not url_in.strip():
                 st.error("URL cannot be empty.")
             elif not url_in.strip().lower().startswith(("http://", "https://")):
@@ -66,5 +93,6 @@ def render() -> None:
                 db.insert_search(platform=platform_in, role_profile=role_in,
                                  search_url=url_in.strip(), label=label_in.strip(), language=lang_in)
                 flash(f"Added: {label_in.strip()}", "searches")
+                forget(*field.values())
                 st.session_state["add_search_n"] = n + 1
                 st.rerun()

@@ -1,10 +1,10 @@
-"""Approved tab: build base CVs, tailor a CV per job, download, mark as applied."""
+"""Approved & Applied page: build base CVs, tailor a CV per job, download, mark as applied."""
 import os
 
 import streamlit as st
 
 from ... import db, languages, llm, paths, plugins
-from ..common import heading, link, profile_labels, run_module
+from ..common import heading, intro, link, profile_labels, run_module, show_path
 
 
 def _base_cv_section(labels: dict[int, str]) -> dict:
@@ -51,6 +51,9 @@ def _base_cv_section(labels: dict[int, str]) -> dict:
             st.session_state["base_cv_log"] = run_module("jobpilot.pipeline.base_cvs", args, timeout=900)
         st.rerun()
 
+    st.caption("Base CVs are saved in:")
+    show_path(paths.BASE_CV_DIR, key="open_base_dir")
+
     log = st.session_state.get("base_cv_log")
     if log:
         with st.expander("Last base CV build", expanded="ERROR" in log):
@@ -63,6 +66,7 @@ def _cv_cell(job: dict, role_cvs: dict) -> None:
         cv_file = paths.resolve(job["cv_path"])
         kind = "Tailored" if "_tailored" in cv_file.name else "Base CV"
         st.markdown(f"📄 **{kind}** `{cv_file.name}`")
+        show_path(cv_file, key=f"open_{job['id']}")
         if cv_file.exists():
             st.download_button(
                 "⬇ Download .docx", data=cv_file.read_bytes(), file_name=cv_file.name,
@@ -79,8 +83,22 @@ def _cv_cell(job: dict, role_cvs: dict) -> None:
         st.caption("No CV — role or language is not set")
 
 
+def _applied_section() -> None:
+    """The jobs marked as applied, with their CVs."""
+    applied = db.get_jobs_by_status("applied")
+    if not applied:
+        return
+    with st.expander(f"Applied ({len(applied)})"):
+        for job in applied:
+            st.markdown(f"**{job['title']}** — {job['company']}")
+            link(job["source_url"], "View posting")
+            if job["cv_path"]:
+                show_path(paths.resolve(job["cv_path"]), key=f"open_applied_{job['id']}")
+
+
 def render() -> None:
-    heading("Approved Jobs & CVs")
+    heading("5 Approved & Applied")
+    intro("Build a CV for each approved job, download it, and mark the job as applied once you have sent it.")
     labels = profile_labels()
     if not labels:
         st.warning("Create your role profiles first: 1 Setup → Role profiles. JobPilot can suggest them from your CV.")
@@ -92,7 +110,8 @@ def render() -> None:
     jobs = db.get_jobs_by_status("approved")
     st.info(f"**{len(jobs)} approved job(s)**")
     if not jobs:
-        st.caption("Approve some jobs in the Review tab.")
+        st.caption("Approve some jobs in 4 Review & Score.")
+        _applied_section()
         return
 
     log = st.session_state.get("tailor_log")
@@ -132,3 +151,4 @@ def render() -> None:
             action(job)
 
         st.divider()
+    _applied_section()

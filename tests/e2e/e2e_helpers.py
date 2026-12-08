@@ -4,6 +4,9 @@ import time
 from playwright.sync_api import Page, expect
 
 
+NAV_LINK = '[data-testid="stTopNavLink"]'
+
+
 def assert_no_exception(page: Page) -> None:
     boxes = page.locator('[data-testid="stException"]')
     if boxes.count():
@@ -27,14 +30,18 @@ def settle(page: Page, timeout: float = 60000) -> None:
 
 def open_app(page: Page, url: str) -> None:
     page.goto(url)
-    page.get_by_role("tab").first.wait_for(timeout=60000)
+    page.locator(NAV_LINK).first.wait_for(timeout=60000)
     settle(page)
 
 
 def tab(page: Page, name: str) -> None:
-    """Open a tab by (part of) its label."""
-    page.get_by_role("tab").filter(has_text=name).first.click()
+    """Open a page of the top menu by (part of) its label."""
+    page.locator(NAV_LINK).filter(has_text=name).first.click()
     settle(page)
+
+
+def nav_labels(page: Page) -> list[str]:
+    return [t.strip() for t in page.locator(NAV_LINK).all_inner_texts()]
 
 
 def click(page: Page, name: str, *, exact: bool = False, timeout: float = 60000) -> None:

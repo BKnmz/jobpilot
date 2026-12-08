@@ -109,6 +109,7 @@ def init_db():
         _add_column(conn, "jobs", "language", "TEXT")
         _add_column(conn, "jobs", "matched_keywords", "TEXT")
         _add_column(conn, "jobs", "missing_keywords", "TEXT")
+        _add_column(conn, "jobs", "search_id", "INTEGER")     # the search that found the job
         _add_column(conn, "searches", "last_opened_at", "TEXT")
 
         for field in CONTACT_FIELDS:
@@ -124,17 +125,18 @@ def init_db():
 # Jobs
 # ---------------------------------------------------------------------------
 
-def insert_job(title, company, location, jd_text, source_url, role_profile=None, language=None):
+def insert_job(title, company, location, jd_text, source_url, role_profile=None, language=None,
+               search_id=None):
     with _connect() as conn:
         conn.execute(
             """
             INSERT OR IGNORE INTO jobs
                 (title, company, location, jd_text, source_url, date_found, status,
-                 role_profile, language)
-            VALUES (?, ?, ?, ?, ?, ?, 'new', ?, ?)
+                 role_profile, language, search_id)
+            VALUES (?, ?, ?, ?, ?, ?, 'new', ?, ?, ?)
             """,
             (title, company, location, jd_text, source_url, date.today().isoformat(),
-             role_profile, language),
+             role_profile, language, search_id),
         )
 
 
@@ -197,9 +199,39 @@ def update_cv_path(job_id, cv_path):
         conn.execute("UPDATE jobs SET cv_path=? WHERE id=?", (cv_path, job_id))
 
 
-def delete_all_jobs():
+def delete_all_jobs() -> int:
+    """Delete every job. Returns how many were removed."""
     with _connect() as conn:
-        conn.execute("DELETE FROM jobs")
+        return conn.execute("DELETE FROM jobs").rowcount
+
+
+def delete_rejected_jobs() -> int:
+    """Delete the jobs you rejected. Returns how many were removed."""
+    with _connect() as conn:
+        return conn.execute("DELETE FROM jobs WHERE status='rejected'").rowcount
+
+
+def count_unapplied_jobs_of_search(search_id: int) -> int:
+    """Jobs a search found that you have not applied to."""
+    with _connect() as conn:
+        return conn.execute("SELECT COUNT(*) FROM jobs WHERE search_id=? AND status<>'applied'",
+                            (search_id,)).fetchone()[0]
+
+
+def delete_unapplied_jobs_of_search(search_id: int) -> int:
+    """Delete the jobs a search found, except those marked as applied. Returns how many."""
+    with _connect() as conn:
+        return conn.execute("DELETE FROM jobs WHERE search_id=? AND status<>'applied'",
+                            (search_id,)).rowcount
+
+
+def start_over() -> None:
+    """Remove all jobs, searches and base CV records.
+
+    Kept: the master CV file, API key, contact details, role profiles and settings."""
+    with _connect() as conn:
+        for table in ("jobs", "searches", "role_cvs"):
+            conn.execute(f"DELETE FROM {table}")
 
 
 # ---------------------------------------------------------------------------

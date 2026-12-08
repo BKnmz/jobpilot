@@ -275,6 +275,7 @@ def scrape_open_tabs() -> tuple[int, int]:
             search = _match_search(url, active_searches)
             role_profile = search["role_profile"] if search else None
             language = search["language"] if search else None
+            search_id = search["id"] if search else None
             if search:
                 print(f"  -> Matched search: {search['label']} (profile={role_profile}, lang={language})")
 
@@ -288,7 +289,7 @@ def scrape_open_tabs() -> tuple[int, int]:
                     print("  Skipping: LinkedIn asked for a login or security check earlier in this run.")
                     continue
                 try:
-                    a, s = _scrape_linkedin_tab(page, role_profile=role_profile, language=language)
+                    a, s = _scrape_linkedin_tab(page, role_profile=role_profile, language=language, search_id=search_id)
                 except li.LinkedInBlocked as e:
                     linkedin_blocked = True
                     print(f"  Stopped: {e}")
@@ -298,7 +299,7 @@ def scrape_open_tabs() -> tuple[int, int]:
                 total_skipped += s
 
             elif "stepstone.de/jobs" in url or "stepstone.de/stellenangebote" in url:
-                a, s = _scrape_stepstone_tab(page, role_profile=role_profile, language=language)
+                a, s = _scrape_stepstone_tab(page, role_profile=role_profile, language=language, search_id=search_id)
                 total_added += a
                 total_skipped += s
 
@@ -405,7 +406,7 @@ def _read_card(page, job_id: str) -> dict | None:
     return None
 
 
-def _scrape_new_layout(page, guard, search_url, role_profile, language) -> tuple[int, int, int]:
+def _scrape_new_layout(page, guard, search_url, role_profile, language, search_id=None) -> tuple[int, int, int]:
     """Strategy C: AI search layout. Cards carry the job id in componentkey; click each card and
     read the pane, fall back to /jobs/view/<id>/. Returns (added, skipped, found)."""
     print("  Strategy C: new search layout (job ids from card componentkey)")
@@ -443,7 +444,7 @@ def _scrape_new_layout(page, guard, search_url, role_profile, language) -> tuple
                 print(f"  Warning: card {jid} — {str(e).splitlines()[0]}")
             if data:
                 insert_job(data["title"], data["company"], data["location"], data["description"],
-                           li.view_url(jid), role_profile=role_profile, language=language)
+                           li.view_url(jid), role_profile=role_profile, language=language, search_id=search_id)
                 added += 1
                 failures = 0
                 print(f"  + {data['title']} @ {data['company']}")
@@ -466,7 +467,7 @@ def _scrape_new_layout(page, guard, search_url, role_profile, language) -> tuple
                 data = None
             if data and data["title"]:
                 insert_job(data["title"], data["company"], data["location"], data["description"],
-                           li.view_url(jid), role_profile=role_profile, language=language)
+                           li.view_url(jid), role_profile=role_profile, language=language, search_id=search_id)
                 added += 1
                 failures = 0
                 print(f"  + {data['title']} @ {data['company']}")
@@ -488,7 +489,7 @@ def _scrape_new_layout(page, guard, search_url, role_profile, language) -> tuple
     return added, skipped, len(seen)
 
 
-def _scrape_legacy_cards(page, cards, role_profile, language) -> tuple[int, int, int]:
+def _scrape_legacy_cards(page, cards, role_profile, language, search_id=None) -> tuple[int, int, int]:
     """Strategy A: old layout, cards in DOM. Click each to load the detail panel, read the JD in place."""
     added = skipped = 0
     # Scroll to load more cards first
@@ -558,7 +559,7 @@ def _scrape_legacy_cards(page, cards, role_profile, language) -> tuple[int, int,
             jd_text = jd_el.inner_text().strip() if jd_el else ""
 
             insert_job(title, company, location, jd_text, job_url,
-                       role_profile=role_profile, language=language)
+                       role_profile=role_profile, language=language, search_id=search_id)
             added += 1
             print(f"  + {title} @ {company}")
 
@@ -567,7 +568,7 @@ def _scrape_legacy_cards(page, cards, role_profile, language) -> tuple[int, int,
     return added, skipped, len(cards)
 
 
-def _scrape_by_ids(page, guard, search_url, role_profile, language) -> tuple[int, int, int]:
+def _scrape_by_ids(page, guard, search_url, role_profile, language, search_id=None) -> tuple[int, int, int]:
     """Strategy B (fallback): scroll to collect job IDs, then visit each /jobs/view/<id>/."""
     print("  Strategy B: collecting job IDs via scroll...")
     added = skipped = 0
@@ -614,7 +615,7 @@ def _scrape_by_ids(page, guard, search_url, role_profile, language) -> tuple[int
                 failures += 1
                 continue
             insert_job(data["title"], data["company"], data["location"], data["description"],
-                       job_url, role_profile=role_profile, language=language)
+                       job_url, role_profile=role_profile, language=language, search_id=search_id)
             added += 1
             failures = 0
             print(f"  + {data['title']} @ {data['company']}")
@@ -631,7 +632,7 @@ def _scrape_by_ids(page, guard, search_url, role_profile, language) -> tuple[int
     return added, skipped, len(job_ids)
 
 
-def _scrape_linkedin_tab(page, role_profile=None, language=None) -> tuple[int, int]:
+def _scrape_linkedin_tab(page, role_profile=None, language=None, search_id=None) -> tuple[int, int]:
     """
     Scrape a LinkedIn job search tab.
     Strategy C (new AI search layout): job ids from card componentkey, click each card, read the pane.
@@ -653,7 +654,7 @@ def _scrape_linkedin_tab(page, role_profile=None, language=None) -> tuple[int, i
                   or _retry_once(page, lambda: page.locator(li.LIST_SELECTOR).count()) > 0)
 
         if is_new:
-            added, skipped, found = _scrape_new_layout(page, guard, search_url, role_profile, language)
+            added, skipped, found = _scrape_new_layout(page, guard, search_url, role_profile, language, search_id)
         else:
             cards = []
             for sel in li.LEGACY_CARD_SELECTORS:
@@ -662,9 +663,9 @@ def _scrape_linkedin_tab(page, role_profile=None, language=None) -> tuple[int, i
                     print(f"  Strategy A: {len(cards)} cards via '{sel}'")
                     break
             if cards:
-                added, skipped, found = _scrape_legacy_cards(page, cards, role_profile, language)
+                added, skipped, found = _scrape_legacy_cards(page, cards, role_profile, language, search_id)
             else:
-                added, skipped, found = _scrape_by_ids(page, guard, search_url, role_profile, language)
+                added, skipped, found = _scrape_by_ids(page, guard, search_url, role_profile, language, search_id)
 
     except li.LinkedInBlocked:
         print(f"  {added} added, {skipped} skipped")
@@ -694,7 +695,7 @@ def _scrape_linkedin_tab(page, role_profile=None, language=None) -> tuple[int, i
 # Stepstone tab scraper
 # ---------------------------------------------------------------------------
 
-def _scrape_stepstone_tab(page, role_profile=None, language=None) -> tuple[int, int]:
+def _scrape_stepstone_tab(page, role_profile=None, language=None, search_id=None) -> tuple[int, int]:
     print("[Stepstone] Scraping...")
     added = skipped = 0
 
@@ -750,7 +751,7 @@ def _scrape_stepstone_tab(page, role_profile=None, language=None) -> tuple[int, 
                 )
                 jd_text = jd_el.inner_text().strip() if jd_el else ""
                 insert_job(title, company, location, jd_text, job_url,
-                           role_profile=role_profile, language=language)
+                           role_profile=role_profile, language=language, search_id=search_id)
                 added += 1
                 print(f"  + {title} @ {company}")
             except Exception as e:

@@ -231,3 +231,70 @@ def test_check_models_reports_each_task(fake_llm, monkeypatch):
     results = {task: (model, err) for task, model, err in llm.check_models()}
     assert results["write"] == ("fake-1", "")
     assert results["score"][0] == "bad" and "403" in results["score"][1]
+
+
+# --- stepper, logo, folders ---------------------------------------------------------
+
+def _states(status_ok: dict, counts: dict) -> dict:
+    status = [{"key": k, "ok": v, "text": ""} for k, v in status_ok.items()]
+    return {s["key"]: s["state"] for s in common.step_states(status, counts)}
+
+
+ALL_SET = {"ai_key": True, "master_cv": True, "role_profile": True, "search": True}
+
+
+def test_stepper_fresh_install_starts_at_setup():
+    states = _states({k: False for k in ALL_SET}, {})
+    assert states == {"setup": "current", "searches": "todo", "scrape": "todo",
+                      "review": "todo", "approved": "todo"}
+
+
+def test_stepper_follows_the_facts():
+    assert _states(ALL_SET, {})["scrape"] == "current"
+    assert _states(ALL_SET, {"new": 3}) == {
+        "setup": "done", "searches": "done", "scrape": "done", "review": "current", "approved": "todo"}
+    assert _states(ALL_SET, {"new": 1, "scored": 2})["review"] == "done"
+    done = _states(ALL_SET, {"scored": 1, "approved": 1})
+    assert set(done.values()) == {"done"}
+    assert _states(ALL_SET, {"applied": 1})["approved"] == "done"
+
+
+def test_stepper_setup_needs_key_cv_and_profile():
+    assert _states({**ALL_SET, "master_cv": False}, {"new": 1})["setup"] == "current"
+    assert _states({**ALL_SET, "search": False}, {})["searches"] == "current"
+
+
+def test_logo_files_exist_with_the_right_sizes():
+    from PIL import Image
+
+    assert Image.open(common.LOGO_PATH).size == (256, 256)
+    assert Image.open(paths.REPO_ROOT / "docs" / "logo.png").size == (512, 512)
+    ico = Image.open(paths.REPO_ROOT / "packaging" / "jobpilot.ico")
+    assert sorted(ico.info["sizes"]) == [(n, n) for n in (16, 32, 48, 64, 128, 256)]
+    assert common.logo_data_uri().startswith("data:image/png;base64,")
+
+
+def test_open_folder_uses_startfile_for_a_file_or_folder(tmp_path, monkeypatch):
+    opened = []
+    monkeypatch.setattr(common.os, "startfile", opened.append, raising=False)
+    cv = tmp_path / "cv.docx"
+    cv.write_bytes(b"x")
+    assert common.open_folder(cv) and common.open_folder(tmp_path)
+    assert opened == [str(tmp_path), str(tmp_path)]
+    assert not common.open_folder(tmp_path / "missing" / "cv.docx")      # folder does not exist
+
+
+def test_open_folder_is_a_no_op_without_startfile(tmp_path, monkeypatch):
+    monkeypatch.delattr(common.os, "startfile", raising=False)
+    assert not common.can_open_folders()
+    assert common.open_folder(tmp_path) is False                          # no crash on other systems
+
+
+def test_addon_url_paths_are_unique_and_never_collide_with_core_pages():
+    from jobpilot.ui.app import addon_url_paths
+
+    core = {"setup", "stats", "addon-cover-letters"}
+    paths_ = addon_url_paths(["Cover Letters", "Cover Letters", "✉️ Notes", "!!!", "Cover letters"], core)
+    assert paths_ == ["addon-cover-letters-2", "addon-cover-letters-3", "addon-notes", "addon-page",
+                      "addon-cover-letters-4"]
+    assert len(set(paths_)) == len(paths_) and not set(paths_) & core

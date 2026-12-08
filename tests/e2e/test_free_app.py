@@ -6,15 +6,16 @@ import pytest
 from docx import Document
 from playwright.sync_api import expect
 
-from e2e_helpers import click, open_app, settle, tab, text_of, wait_text
+from e2e_helpers import click, nav_labels, open_app, settle, tab, text_of, wait_text
 
 pytestmark = pytest.mark.e2e
 
-TABS = ["1 Setup", "2 Searches", "3 Scrape", "4 Review & Score", "5 Approved", "Stats"]
+PAGES = ["1 Setup", "2 Searches", "3 Scrape", "4 Review & Score", "5 Approved & Applied", "Stats"]
 
 
 def panel(page):
-    return page.get_by_role("tabpanel")
+    """The page content (everything below the top menu)."""
+    return page.locator('[data-testid="stMain"]')
 
 
 def set_status(app, job_id: int, status: str, score: int | None = None) -> None:
@@ -37,17 +38,72 @@ def read_docx_text(path) -> str:
 
 # 1 ---------------------------------------------------------------------------
 
-def test_app_loads_with_six_tabs(app, page):
+def test_app_loads_with_six_pages(app, page):
     open_app(page, app.url)
-    labels = [t.strip() for t in page.get_by_role("tab").all_inner_texts()]
-    assert len(labels) == 6, labels
-    assert [label.strip() for label in labels] == TABS, labels
+    assert nav_labels(page) == PAGES
     assert page.locator(".brand-badge").inner_text().strip() == "Free"
+    assert page.locator("img.brand-logo").count() == 1           # logo in the header
+    # top bar: tip link and Quit sit above the banner
+    top = page.get_by_role("link", name="Buy me a coffee").first
+    assert top.get_attribute("href") == "https://ko-fi.com/consultbknmz"
+    quit_box = page.get_by_role("button", name="Quit JobPilot").bounding_box()
+    banner_box = page.locator(".brand-header").bounding_box()
+    assert quit_box["y"] + quit_box["height"] <= banner_box["y"]
+    assert quit_box["x"] > 700                                    # right-aligned
     kofi = page.locator('.jp-footer a[href="https://ko-fi.com/consultbknmz"]')
     assert kofi.count() == 1
     # header counters reflect the 3 seeded jobs
     assert "NEW" in page.locator(".stat-row").inner_text().upper()
     assert page.locator(".stat-pill").first.inner_text().split()[0] == "3"
+
+
+# 1b --------------------------------------------------------------------------
+
+def test_stepper_and_next_buttons_walk_through_the_steps(app, page):
+    open_app(page, app.url)
+    steps = page.locator(".stepper .st-step")
+    expect(steps).to_have_count(5)
+    texts = [t.strip() for t in steps.all_inner_texts()]
+    assert texts[0].startswith("●") and "1 Setup" in texts[0]       # first step not done
+    assert texts[2].startswith("✓")                                  # 3 jobs were scraped
+    assert texts[1].startswith("○") and texts[4].startswith("○")
+    assert "Add a job search" in text_of(page)                       # the one place for what is missing
+    assert "Set up your AI key and your CV" in text_of(page)          # plain sentence on the page
+
+    # Steps 1-4 end with a Next button; step 5 and Stats do not
+    for name, target in (("1 Setup", "Next: Step 2 – Searches →"), ("2 Searches", "Next: Step 3 – Scrape →"),
+                         ("3 Scrape", "Next: Step 4 – Review & Score →"),
+                         ("4 Review & Score", "Next: Step 5 – Approved & Applied →")):
+        tab(page, name)
+        click(page, target)
+        assert page.locator(".stepper .st-viewing").inner_text().strip().endswith(target.split("– ")[1][:-2])
+    assert page.get_by_role("button", name="Next:").count() == 0
+    tab(page, "Stats")
+    assert page.get_by_role("button", name="Next:").count() == 0
+
+
+def test_stepper_marks_progress(app_factory, page):
+    def prepare(a):
+        a.execute("INSERT INTO searches (platform, role_profile, search_url, label, language, active) "
+                  "VALUES ('linkedin', 2, 'https://example.com/s', 'S', 'en', 1)")
+        a.execute("DELETE FROM profile")
+        set_status(a, 1, "scored", 7)
+        set_status(a, 2, "approved", 7)
+
+    app = app_factory(prepare=prepare)
+    open_app(page, app.url)
+    steps = [t.strip() for t in page.locator(".stepper .st-step").all_inner_texts()]
+    assert steps[1].startswith("✓") and steps[2].startswith("✓") and steps[3].startswith("✓")
+    assert steps[4].startswith("✓")
+    assert steps[0].startswith("●")                                  # the sample CV is still in place
+
+
+def test_quit_button_stops_the_server(app, page):
+    open_app(page, app.url)
+    page.get_by_role("button", name="Quit JobPilot").click()
+    wait_text(page, "JobPilot has stopped. You can close this tab.")
+    app.proc.wait(timeout=15)                                        # the server process ends
+    assert app.proc.returncode is not None
 
 
 # 2 ---------------------------------------------------------------------------
@@ -56,6 +112,9 @@ def test_settings_provider_contact_profile_languages(app, page):
     open_app(page, app.url)
     tab(page, "1 Setup")
     body = text_of(page)
+    assert f"Your files are in {app.home}" in " ".join(body.split())
+    assert page.get_by_role("button", name="📂 Open", exact=True).count() == 1
+    assert page.get_by_role("link", name="Stats → Manage data").count() == 1
     assert "Demo (offline)" in body
     assert "key is set" in body                       # demo provider is considered ready
     assert "CV found" in body                         # master_cv.md copied into the temp home
@@ -125,10 +184,45 @@ def test_searches_add_validate_toggle_delete(app, page):
     click(page, "⏸ Off")
     assert app.query("SELECT active FROM searches")[0]["active"] == 1
 
-    # delete
+    # delete (no jobs came from it, so there is nothing to ask)
     click(page, "🗑")
     assert app.query("SELECT * FROM searches") == []
     wait_text(page, "No searches configured yet")
+
+
+def _search_with_jobs(app):
+    """A search that found 3 jobs: one new, one rejected, one applied."""
+    app.execute("INSERT INTO searches (platform, role_profile, search_url, label, language, active) "
+                "VALUES ('linkedin', 2, 'https://example.com/s', 'Found three', 'en', 1)")
+    sid = app.query("SELECT id FROM searches")[0]["id"]
+    app.execute("UPDATE jobs SET search_id=?", (sid,))
+    app.execute("UPDATE jobs SET status='rejected' WHERE id=2")
+    app.execute("UPDATE jobs SET status='applied' WHERE id=3")
+
+
+def test_delete_search_asks_about_its_jobs_yes(app_factory, page):
+    app = app_factory(prepare=_search_with_jobs)
+    open_app(page, app.url)
+    tab(page, "2 Searches")
+    click(page, "🗑")
+    wait_text(page, "Also delete the 2 jobs this search found that you have not applied to?")
+    assert len(app.query("SELECT * FROM searches")) == 1                  # asked first, nothing deleted
+    click(page, "Yes, delete them")
+    assert app.query("SELECT * FROM searches") == []
+    assert [r["id"] for r in app.query("SELECT id FROM jobs")] == [3]    # the applied job stays
+    wait_text(page, "Deleted the search Found three and 2 jobs.")
+
+
+def test_delete_search_asks_about_its_jobs_no_and_cancel(app_factory, page):
+    app = app_factory(prepare=_search_with_jobs)
+    open_app(page, app.url)
+    tab(page, "2 Searches")
+    click(page, "🗑")
+    click(page, "Cancel")
+    assert len(app.query("SELECT * FROM searches")) == 1 and len(app.query("SELECT * FROM jobs")) == 3
+    click(page, "🗑")
+    click(page, "No, keep the jobs")
+    assert app.query("SELECT * FROM searches") == [] and len(app.query("SELECT * FROM jobs")) == 3
 
 
 def test_searches_form_keeps_input_after_validation_error(app, page):
@@ -186,6 +280,7 @@ def test_approved_build_base_cv_tailor_download_apply(app_factory, page, tmp_pat
     open_app(page, app.url)
     tab(page, "5 Approved")
     wait_text(page, "2 approved job(s)")
+    assert "Build a CV for each approved job" in text_of(page)
     assert "✗ EN" in text_of(page)
 
     click(page, "Build 2 base CV(s) with Demo (offline)", timeout=120000)
@@ -210,8 +305,13 @@ def test_approved_build_base_cv_tailor_download_apply(app_factory, page, tmp_pat
     assert "Alex Demo" in read_docx_text(out)
     assert "Operations Analyst" in read_docx_text(out)
 
+    cv_dir = str(app.home / "cv_outputs")
+    assert cv_dir in text_of(page) and "_tailored.docx" in text_of(page)      # the full path is shown
+    assert page.get_by_role("button", name="Open folder").count() >= 2        # per CV and for base CVs
+
     click(page, "Mark as applied")
     wait_text(page, "1 approved job(s)")
+    assert "Applied (1)" in text_of(page)
     assert sorted(r["status"] for r in app.query("SELECT status FROM jobs WHERE id IN (1,2)")) == \
         ["applied", "approved"]
 
@@ -228,12 +328,12 @@ def test_approved_german_tailor_uses_german_headings(app_factory, page, tmp_path
     out = tmp_path / dl.value.suggested_filename
     dl.value.save_as(out)
     text = read_docx_text(out)
-    assert "Berufserfahrung" in text and "Alex Demo" in text
+    assert "BERUFSERFAHRUNG" in text and "Alex Demo" in text
 
 
 # 6 ---------------------------------------------------------------------------
 
-def test_stats_counts_and_danger_zone(app_factory, page):
+def test_stats_counts_and_manage_data(app_factory, page):
     def prepare(a):
         set_status(a, 1, "scored", 7)
         set_status(a, 2, "rejected", 3)
@@ -243,20 +343,52 @@ def test_stats_counts_and_danger_zone(app_factory, page):
     tab(page, "Stats")
     p = panel(page)
     expect(p.get_by_text("Total jobs in DB")).to_be_visible()
+    expect(p.locator('[data-testid="stMetric"]')).to_have_count(5)       # 2 totals + 3 statuses
     metrics = p.locator('[data-testid="stMetric"]').all_inner_texts()
     joined = " | ".join(" ".join(m.split()) for m in metrics)
     assert "Total jobs in DB 3" in joined
     assert "Scored 1" in joined and "Rejected 1" in joined and "New 1" in joined
 
-    expect(p.get_by_role("button", name="Clear All Jobs")).to_have_count(0)
-    p.get_by_text("I want to delete ALL jobs from the database").click()
-    settle(page)
-    expect(p.get_by_role("button", name="Clear All Jobs")).to_be_visible()
-    click(page, "Clear All Jobs")
+    assert "Danger Zone" not in text_of(page) and "Manage data" in text_of(page)
+
+    # delete rejected: asks first, then removes only the rejected job
+    click(page, "Delete rejected jobs")
+    wait_text(page, "Delete every job you rejected?")
+    assert len(app.query("SELECT * FROM jobs")) == 3
+    click(page, "Cancel")
+    assert len(app.query("SELECT * FROM jobs")) == 3
+    click(page, "Delete rejected jobs")
+    click(page, "Yes, delete rejected jobs")
+    assert [r["id"] for r in app.query("SELECT id FROM jobs ORDER BY id")] == [1, 3]
+    wait_text(page, "Deleted 1 rejected job(s).")
+
+    # delete all
+    click(page, "Delete all jobs")
+    click(page, "Yes, delete all jobs")
     assert app.query("SELECT * FROM jobs") == []
     wait_text(page, "No jobs in the database yet")
     tab(page, "4 Review & Score")
     assert "No scored jobs yet" in text_of(page)
+
+
+def test_start_over_keeps_cv_contact_and_role_profiles(app_factory, page):
+    def prepare(a):
+        a.execute("INSERT INTO searches (platform, role_profile, search_url, label, language, active) "
+                  "VALUES ('linkedin', 2, 'https://example.com/s', 'S', 'en', 1)")
+        a.execute("INSERT INTO role_cvs (profile_id, language, cv_path) VALUES (2, 'en', 'cv_outputs/base/x.docx')")
+
+    app = app_factory(prepare=prepare)
+    open_app(page, app.url)
+    tab(page, "Stats")
+    click(page, "Start over")
+    wait_text(page, "Your master CV, API key, contact details and role profiles are kept")
+    assert len(app.query("SELECT * FROM jobs")) == 3                         # nothing happens before the confirm
+    click(page, "Yes, start over")
+    assert app.query("SELECT * FROM jobs") == [] and app.query("SELECT * FROM searches") == []
+    assert app.query("SELECT * FROM role_cvs") == []
+    assert len(app.query("SELECT * FROM role_profiles")) == 2
+    assert (app.home / "master_cv.md").exists()
+    assert {r["field_name"]: r["field_value"] for r in app.query("SELECT * FROM profile")}["full_name"] == "Alex Demo"
 
 
 # 7 ---------------------------------------------------------------------------
@@ -357,7 +489,7 @@ def test_first_run_checklist_cv_upload_and_sample_profile(app_factory, page, tmp
     open_app(page, app.url)
     assert [r["name"] for r in app.query("SELECT name FROM role_profiles")] == ["Supply Chain Analyst (sample)"]
     body = text_of(page)
-    assert "Finish setting up" in body
+    assert "Still to do" in body
     assert "Go to 2 Searches" in body and "still the sample" in body
     assert "Add your AI key" not in body                       # the demo provider counts as ready
 
@@ -390,3 +522,41 @@ def test_delete_role_profile_asks_for_confirmation(app, page):
     click(page, "Yes, delete it")
     expect(page.locator("summary").filter(has_text="Supply Chain Analyst")).to_have_count(0, timeout=20000)
     assert [r["name"] for r in app.query("SELECT name FROM role_profiles")] == ["Operations Analyst"]
+
+
+# 10 --------------------------------------------------------------------------
+
+def _type(page, locator, text: str) -> None:
+    """Type and leave the field, as a user does (Streamlit commits a text field on blur)."""
+    locator.fill(text)
+    locator.press("Tab")
+    settle(page)
+
+
+def test_typed_input_survives_visits_to_other_pages(app, page):
+    open_app(page, app.url)
+    tab(page, "2 Searches")
+    _type(page, panel(page).get_by_label("Label", exact=True), "Draft search")
+    _type(page, panel(page).get_by_label("Search URL"), "https://example.com/draft")
+    tab(page, "Stats")
+    tab(page, "2 Searches")
+    expect(panel(page).get_by_label("Label", exact=True)).to_have_value("Draft search")
+    expect(panel(page).get_by_label("Search URL")).to_have_value("https://example.com/draft")
+    click(page, "Add Search")                                            # saving clears the draft
+    wait_text(page, "Added: Draft search")
+    tab(page, "Stats")
+    tab(page, "2 Searches")
+    expect(panel(page).get_by_label("Label", exact=True)).to_have_value("")
+
+    tab(page, "1 Setup")
+    _type(page, panel(page).get_by_label("Full name"), "Draft Person")
+    expander = page.locator('[data-testid="stExpander"]').filter(has_text="Add a role profile")
+    expander.locator("summary").first.click()
+    _type(page, expander.get_by_label("Name", exact=True), "Draft Role")
+    tab(page, "3 Scrape")
+    tab(page, "1 Setup")
+    expect(panel(page).get_by_label("Full name")).to_have_value("Draft Person")
+    expander = page.locator('[data-testid="stExpander"]').filter(has_text="Add a role profile")
+    expect(expander.get_by_label("Name", exact=True)).to_have_value("Draft Role")
+    assert app.query("SELECT field_value FROM profile WHERE field_name='full_name'")[0]["field_value"] \
+        != "Draft Person"                                                # nothing was saved by leaving

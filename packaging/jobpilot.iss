@@ -41,6 +41,38 @@ Name: "{autodesktop}\JobPilot"; Filename: "{app}\python\pythonw.exe"; Parameters
 Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\launcher.pyw"""; WorkingDir: "{app}"; Description: "Run JobPilot"; Flags: nowait postinstall skipifsilent
 
 ; The uninstaller removes the install folder (including pip-created files in python). 
-; Documents\JobPilot (your CVs, database and API key) is never touched.
+; Documents\JobPilot (your CVs, database and API key) is never touched, except its .launcher.json lock file.
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\python"
+
+; Only the lock file of a running app; everything else in Documents\JobPilot stays.
+Type: files; Name: "{userdocs}\JobPilot\.launcher.json"
+
+[Code]
+// A running JobPilot (Streamlit in the app's python.exe) locks the install folder. Stop every
+// python/pythonw started from the app folder, then give Windows a moment to release the files.
+procedure StopJobPilot();
+var
+  ResultCode: Integer;
+  AppPath: String;
+begin
+  AppPath := ExpandConstant('{app}');
+  StringChangeEx(AppPath, '''', '''''', True);
+  Exec('powershell.exe',
+    '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "Get-Process python,pythonw -ErrorAction SilentlyContinue | ' +
+    'Where-Object { $_.Path -and $_.Path.StartsWith(''' + AppPath + '\'', [StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force"',
+    '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Sleep(1000);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  StopJobPilot();
+  Result := '';
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  StopJobPilot();
+  Result := True;
+end;

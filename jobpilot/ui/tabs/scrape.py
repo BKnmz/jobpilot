@@ -3,15 +3,16 @@ import re
 
 import streamlit as st
 
-from ..common import heading, run_module, start_module
+from ..common import heading, intro, run_module, start_module
 
 
 def render() -> None:
-    heading("Scrape New Jobs")
+    heading("3 Scrape")
+    intro("Open the browser with your searches, log in if asked, then let JobPilot read the jobs on the open tabs.")
 
     st.markdown("""
     <div class="step-box">
-      <div class="step-num">Step 1</div>
+      <div class="step-num">Part 1</div>
       <div class="step-title">Open the Browser</div>
       <div class="step-desc">Launches Edge with your configured search URLs. Log in if prompted, verify filters, then leave all tabs open.</div>
     </div>
@@ -29,7 +30,7 @@ def render() -> None:
 
     st.markdown("""
     <div class="step-box" style="margin-top:14px">
-      <div class="step-num">Step 2</div>
+      <div class="step-num">Part 2</div>
       <div class="step-title">Scrape Open Tabs</div>
       <div class="step-desc">Make sure your job search tabs are still open in Edge, then click Scrape.</div>
     </div>
@@ -63,4 +64,4 @@ def render() -> None:
                 "- click **Diagnose** to see what the scraper finds on each tab"
             )
         elif "new jobs added" in log:
-            st.success("Done. Go to the Review tab to score and approve jobs.")
+            st.success("Done. Go to 4 Review & Score to score and approve jobs.")
