@@ -343,13 +343,14 @@ def test_stats_counts_and_manage_data(app_factory, page):
     tab(page, "Stats")
     p = panel(page)
     expect(p.get_by_text("Total jobs in DB")).to_be_visible()
-    expect(p.locator('[data-testid="stMetric"]')).to_have_count(5)       # 2 totals + 3 statuses
+    expect(p.locator('[data-testid="stMetric"]')).to_have_count(10)      # 2 totals + 3 statuses + 5 funnel stages
     metrics = p.locator('[data-testid="stMetric"]').all_inner_texts()
     joined = " | ".join(" ".join(m.split()) for m in metrics)
     assert "Total jobs in DB 3" in joined
     assert "Scored 1" in joined and "Rejected 1" in joined and "New 1" in joined
 
-    assert "Danger Zone" not in text_of(page) and "Manage data" in text_of(page)
+    wait_text(page, "Manage data")                  # renders below the funnel, after the metrics
+    assert "Danger Zone" not in text_of(page)
 
     # delete rejected: asks first, then removes only the rejected job
     click(page, "Delete rejected jobs")
@@ -560,3 +561,93 @@ def test_typed_input_survives_visits_to_other_pages(app, page):
     expect(expander.get_by_label("Name", exact=True)).to_have_value("Draft Role")
     assert app.query("SELECT field_value FROM profile WHERE field_name='full_name'")[0]["field_value"] \
         != "Draft Person"                                                # nothing was saved by leaving
+
+
+# 5b: application tracker ----------------------------------------------------------
+
+def _two_applied(app):
+    """Job 1 applied with an overdue reminder, job 2 applied with a reminder in the future."""
+    from datetime import date, timedelta
+    for job_id in (1, 2):
+        set_status(app, job_id, "approved", 7)
+    # Go through the real code path in a throwaway process is overkill: write what set_status writes.
+    app.execute("UPDATE jobs SET status='applied', follow_up_on=? WHERE id=1",
+                ((date.today() - timedelta(days=1)).isoformat(),))
+    app.execute("UPDATE jobs SET status='applied', follow_up_on=? WHERE id=2",
+                ((date.today() + timedelta(days=5)).isoformat(),))
+    app.execute("INSERT INTO job_events (job_id, status, at, note) VALUES (1, 'applied', NULL, '')")
+    app.execute("INSERT INTO job_events (job_id, status, at, note) VALUES (2, 'applied', NULL, '')")
+
+
+def test_mark_applied_sets_follow_up_and_history(app_factory, page):
+    from datetime import date, timedelta
+    app = app_factory(prepare=lambda a: set_status(a, 1, "approved", 7))
+    open_app(page, app.url)
+    tab(page, "5 Approved")
+    wait_text(page, "1 approved job(s)")
+    click(page, "Mark as applied")
+    wait_text(page, "Applied (1)")
+    job = app.query("SELECT status, follow_up_on FROM jobs WHERE id=1")[0]
+    assert job["status"] == "applied"
+    assert job["follow_up_on"] == (date.today() + timedelta(days=7)).isoformat()
+    assert [r["status"] for r in app.query("SELECT status FROM job_events WHERE job_id=1 ORDER BY id")] == ["applied"]
+    assert "Follow-ups due" not in text_of(page)           # the reminder is in 7 days
+    assert "applied" in panel(page).inner_text()           # history line
+
+
+def test_follow_up_due_buttons_and_status_change(app_factory, page):
+    app = app_factory(prepare=_two_applied)
+    open_app(page, app.url)
+    tab(page, "5 Approved")
+    wait_text(page, "Follow-ups due (1)")
+    for label in ("Followed up (+7 days)", "Interview", "Declined", "Clear reminder"):
+        assert page.get_by_role("button", name=label).count() >= 1
+
+    # Followed up: next reminder is in the future, so the list empties
+    click(page, "Followed up (+7 days)")
+    assert "Follow-ups due" not in text_of(page)
+    assert app.query("SELECT follow_up_on FROM jobs WHERE id=1")[0][0] > "2000"
+    assert app.query("SELECT note FROM job_events WHERE job_id=1 ORDER BY id DESC LIMIT 1")[0][0] == "Followed up"
+
+    # Change the status of job 2 with the select in the Applied list
+    box = page.locator('[data-testid="stSelectbox"]').filter(has_text="Status").first
+    option = page.get_by_role("option", name="interview", exact=True)
+    for _ in range(4):            # the list sometimes needs a second click while the toast animates
+        box.click()
+        try:
+            option.wait_for(state="visible", timeout=2500)
+            break
+        except Exception:
+            page.keyboard.press("Escape")
+    option.click()
+    settle(page)
+    statuses = {r["id"]: r["status"] for r in app.query("SELECT id, status FROM jobs WHERE id IN (1,2)")}
+    assert sorted(statuses.values()) == ["applied", "interview"]
+    changed = [i for i, s in statuses.items() if s == "interview"][0]
+    assert app.query("SELECT status FROM job_events WHERE job_id=? ORDER BY id DESC LIMIT 1", (changed,))[0][0] == "interview"
+
+
+def test_due_follow_up_declined_and_clear(app_factory, page):
+    app = app_factory(prepare=_two_applied)
+    open_app(page, app.url)
+    tab(page, "5 Approved")
+    wait_text(page, "Follow-ups due (1)")
+    click(page, "Clear reminder")
+    assert "Follow-ups due" not in text_of(page)
+    assert app.query("SELECT follow_up_on FROM jobs WHERE id=1")[0][0] is None
+    assert app.query("SELECT status FROM jobs WHERE id=1")[0][0] == "applied"
+
+
+def test_stats_funnel_and_follow_up_setting(app_factory, page):
+    app = app_factory(prepare=_two_applied)
+    app.execute("INSERT INTO job_events (job_id, status, at, note) VALUES (2, 'interview', '2026-01-01T10:00:00', '')")
+    open_app(page, app.url)
+    tab(page, "Stats")
+    wait_text(page, "Application funnel")
+    body = text_of(page)
+    for stage in ("Scraped", "Approved", "Applied", "Interview", "Offer"):
+        assert stage in body
+    page.get_by_test_id("stNumberInputField").fill("10")
+    page.keyboard.press("Enter")
+    settle(page)
+    assert app.query("SELECT value FROM settings WHERE key='follow_up_days'")[0][0] == "10"

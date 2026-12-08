@@ -30,7 +30,19 @@ def register_tab(label: str, render: Callable[[], None]) -> None:
 
 
 def register_job_action(render: Callable[[dict], None]) -> None:
-    """Add UI shown under each approved job. render(job) gets the job row as a dict."""
+    """Add UI shown under each approved job. render(job) is called on every rerun.
+
+    `job` is the full row of the jobs table as a dict. Fields add-ons can rely on: id, title,
+    company, location, jd_text, source_url, status, cv_path (the tailored or base CV, relative
+    to JOBPILOT_HOME: use paths.resolve(); None when there is none), role_profile, language,
+    follow_up_on. Existing actions that only read id/title/cv_path keep working.
+
+    Contract for an auto-apply action: it fills the form from job["cv_path"] and stops before
+    Submit. Only after the user confirmed that the application was sent does it call
+    jobpilot.db.set_status(job["id"], "applied"). That records the event and sets the follow-up
+    reminder (today + the follow_up_days setting). Never change jobs.status with SQL directly,
+    and use db.set_status(job_id, "interview" | "offer" | "declined" | "withdrawn") for later
+    steps."""
     if render not in job_actions:
         job_actions.append(render)
 

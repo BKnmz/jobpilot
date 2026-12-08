@@ -1,10 +1,12 @@
-"""Approved & Applied page: build base CVs, tailor a CV per job, download, mark as applied."""
-import os
+"""Approved & Applied page: build base CVs, tailor a CV per job, download, mark as applied,
+then track the application (status, follow-up reminder, history)."""
+import re
+from datetime import date
 
 import streamlit as st
 
 from ... import db, languages, llm, paths, plugins
-from ..common import heading, intro, link, profile_labels, run_module, show_path
+from ..common import esc, heading, intro, link, profile_labels, run_module, show_path
 
 
 def _base_cv_section(labels: dict[int, str]) -> dict:
@@ -83,22 +85,121 @@ def _cv_cell(job: dict, role_cvs: dict) -> None:
         st.caption("No CV — role or language is not set")
 
 
-def _applied_section() -> None:
-    """The jobs marked as applied, with their CVs."""
-    applied = db.get_jobs_by_status("applied")
-    if not applied:
+def _md(text) -> str:
+    """Escape scraped text for a markdown line, so `*`, `[]()` or `!` show literally."""
+    return re.sub(r"([\\`*_{}\[\]()#+\-.!|<>~$&])", r"\\\1", str(text or ""))
+
+
+def _parse_date(value) -> date | None:
+    try:
+        return date.fromisoformat(value) if value else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _toast(message: str) -> None:
+    st.toast(message, icon="✅")
+
+
+def _on_status(job_id: int, key: str) -> None:
+    status = st.session_state[key]
+    db.set_status(job_id, status)
+    _toast(f"Status: {status}")
+
+
+def _on_follow_up(job_id: int, key: str) -> None:
+    value = st.session_state[key]
+    try:
+        db.set_follow_up(job_id, value)
+    except ValueError:
+        _toast("That date was not understood")
         return
-    with st.expander(f"Applied ({len(applied)})"):
-        for job in applied:
-            st.markdown(f"**{job['title']}** — {job['company']}")
-            link(job["source_url"], "View posting")
-            if job["cv_path"]:
-                show_path(paths.resolve(job["cv_path"]), key=f"open_applied_{job['id']}")
+    _toast(f"Follow-up on {value.isoformat()}" if value else "Reminder cleared")
+
+
+def _on_note(job_id: int, key: str) -> None:
+    if db.add_job_note(job_id, st.session_state[key]):
+        _toast("Note saved")
+
+
+def _history_html(job_id: int) -> str:
+    rows = []
+    for ev in db.get_job_events(job_id):
+        when = (ev["at"] or "")[:10] or "date unknown"
+        note = f" — {esc(ev['note'])}" if ev["note"] else ""
+        rows.append(f"<div>{esc(when)} · <b>{esc(ev['status'])}</b>{note}</div>")
+    return f'<div style="font-size:0.85rem;opacity:0.8">{"".join(rows)}</div>' if rows else ""
+
+
+def _follow_ups_due() -> None:
+    """Applied jobs whose reminder date is today or earlier, with one-click answers."""
+    due = db.get_follow_ups_due()
+    if not due:
+        return
+    days = db.get_follow_up_days()
+    st.markdown(f"#### Follow-ups due ({len(due)})")
+    for job in due:
+        info, *buttons = st.columns([4, 2, 1.4, 1.4, 1.6])
+        with info:
+            st.markdown(f"**{_md(job['title'])}** — {_md(job['company'])}")
+            st.caption(f"Follow up since {_md(job['follow_up_on'])}")
+        if buttons[0].button(f"Followed up (+{days} days)", key=f"fu_done_{job['id']}", width="stretch"):
+            db.postpone_follow_up(job["id"])
+            _toast("Next reminder set")
+            st.rerun()
+        if buttons[1].button("Interview", key=f"fu_int_{job['id']}", width="stretch"):
+            db.set_status(job["id"], "interview")
+            _toast("Status: interview")
+            st.rerun()
+        if buttons[2].button("Declined", key=f"fu_dec_{job['id']}", width="stretch"):
+            db.set_status(job["id"], "declined")
+            _toast("Status: declined")
+            st.rerun()
+        if buttons[3].button("Clear reminder", key=f"fu_clr_{job['id']}", width="stretch"):
+            db.clear_follow_up(job["id"])
+            _toast("Reminder cleared")
+            st.rerun()
+    st.divider()
+
+
+def _applied_section() -> None:
+    """The jobs you applied to: status, follow-up date, note and history, saved as you change them."""
+    tracked = db.get_tracked_jobs()
+    if not tracked:
+        return
+    with st.expander(f"Applied ({len(tracked)})", expanded=True):
+        for job in tracked:
+            jid = job["id"]
+            info, track = st.columns([4, 5])
+            with info:
+                st.markdown(f"**{_md(job['title'])}** — {_md(job['company'])}")
+                link(job["source_url"], "View posting")
+                if job["cv_path"]:
+                    show_path(paths.resolve(job["cv_path"]), key=f"open_applied_{jid}")
+            with track:
+                sel, when = st.columns(2)
+                skey = f"status_{jid}_{job['status']}"
+                sel.selectbox("Status", db.TRACKED_STATUSES, index=db.TRACKED_STATUSES.index(job["status"]),
+                              key=skey, on_change=_on_status, args=(jid, skey))
+                current = _parse_date(job.get("follow_up_on"))
+                dkey = f"followup_{jid}_{current}"
+                when.date_input("Follow up on", value=current, key=dkey, format="YYYY-MM-DD",
+                                on_change=_on_follow_up, args=(jid, dkey))
+                events = db.get_job_events(jid)
+                nkey = f"note_{jid}_{len(events)}"
+                st.text_input("Note", key=nkey, placeholder="Add a short note, press Enter",
+                              on_change=_on_note, args=(jid, nkey))
+                history = _history_html(jid)
+                if history:
+                    st.markdown(history, unsafe_allow_html=True)
+            st.divider()
 
 
 def render() -> None:
     heading("5 Approved & Applied")
-    intro("Build a CV for each approved job, download it, and mark the job as applied once you have sent it.")
+    intro("Build a CV for each approved job, download it, and mark the job as applied once you have sent it. "
+          "Then track the answer here.")
+    _follow_ups_due()
     labels = profile_labels()
     if not labels:
         st.warning("Create your role profiles first: 1 Setup → Role profiles. JobPilot can suggest them from your CV.")
@@ -124,9 +225,9 @@ def render() -> None:
         col_info, col_cv, col_action = st.columns([5, 3.5, 2.5])
 
         with col_info:
-            st.markdown(f"**{job['title']}** — {job['company']}")
+            st.markdown(f"**{_md(job['title'])}** — {_md(job['company'])}")
             lang = (job.get("language") or "").upper()
-            st.caption(f"{job['location'] or ''}  ·  {labels.get(job.get('role_profile'), '—')}  ·  {lang or '—'}")
+            st.caption(f"{_md(job['location'])}  ·  {_md(labels.get(job.get('role_profile'), '—'))}  ·  {lang or '—'}")
             link(job["source_url"], "View posting")
 
         with col_cv:
@@ -144,7 +245,7 @@ def render() -> None:
                         timeout=300)
                 st.rerun()
             if st.button("📤 Mark as applied", key=f"applied_{job['id']}", width="stretch"):
-                db.update_status(job["id"], "applied")
+                db.set_status(job["id"], "applied")
                 st.rerun()
 
         for action in plugins.job_actions:

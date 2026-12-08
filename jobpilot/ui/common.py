@@ -118,7 +118,7 @@ def step_states(status: list[dict], counts: dict) -> list[dict]:
         "searches": ok.get("search", False),
         "scrape": total > 0,
         "review": total - counts.get("new", 0) - counts.get("listed", 0) > 0,
-        "approved": counts.get("approved", 0) + counts.get("applied", 0) > 0,
+        "approved": counts.get("approved", 0) + sum(counts.get(s, 0) for s in db.TRACKED_STATUSES) > 0,
     }
     steps, current_set = [], False
     for number, (key, name) in enumerate(STEPS, start=1):

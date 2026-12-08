@@ -27,7 +27,7 @@ import time
 from playwright.sync_api import sync_playwright, TimeoutError as PWTimeout
 
 from . import paths
-from .db import init_db, get_profile, update_status, get_job as _get_job
+from .db import init_db, get_profile, set_status, get_job as _get_job
 from .scraper import find_browser
 
 
@@ -247,7 +247,7 @@ def main():
 
         mark = input("Mark this job as applied? (y/n): ").strip().lower()
         if mark == "y":
-            update_status(args.job_id, "applied")
+            set_status(args.job_id, "applied")
             print(f"Marked as applied: {job['title']} @ {job['company']}")
         sys.exit(0)
 
@@ -323,7 +323,7 @@ def main():
         context.close()
 
     # Update DB
-    update_status(args.job_id, "applied")
+    set_status(args.job_id, "applied")
     print(f"\nApplied to: {job['title']} @ {job['company']}")
     print("Status updated to 'applied' in jobs.db")
 

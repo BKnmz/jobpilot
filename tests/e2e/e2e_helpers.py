@@ -31,6 +31,9 @@ def settle(page: Page, timeout: float = 60000) -> None:
 def open_app(page: Page, url: str) -> None:
     page.goto(url)
     page.locator(NAV_LINK).first.wait_for(timeout=60000)
+    # the stepper is filled after the page body has rendered; wait for it so the
+    # first read of the page sees the whole layout
+    page.locator(".stepper .st-step").nth(4).wait_for(timeout=60000)
     settle(page)
 
 

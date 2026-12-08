@@ -33,9 +33,10 @@ def _top_bar() -> None:
 
 def _header() -> None:
     counts = db.count_by_status()
+    applied = sum(counts.get(s, 0) for s in db.TRACKED_STATUSES)
     edition = "Pro" if plugins.loaded else "Free"
     pills = "".join(
-        f'<div class="stat-pill"><div class="sp-val">{counts.get(key, 0)}</div>'
+        f'<div class="stat-pill"><div class="sp-val">{applied if key == "applied" else counts.get(key, 0)}</div>'
         f'<div class="sp-lbl">{label}</div></div>'
         for key, label in (("new", "New"), ("scored", "Scored"),
                            ("approved", "Approved"), ("applied", "Applied"))

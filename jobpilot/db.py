@@ -6,7 +6,7 @@ import os
 import re
 import sqlite3
 from contextlib import contextmanager
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from . import languages, paths
 
@@ -33,6 +33,13 @@ def _add_column(conn, table: str, column: str, decl: str) -> None:
     existing = [r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()]
     if column not in existing:
         conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+
+
+# Statuses once you have applied. "declined" = the company said no, "withdrawn" = you pulled out.
+TRACKED_STATUSES = ("applied", "interview", "offer", "declined", "withdrawn")
+_TRACKED_SQL = ",".join(f"'{s}'" for s in TRACKED_STATUSES)
+DEFAULT_FOLLOW_UP_DAYS = 7
+PRE_APPLY_STATUSES = ("listed", "new", "scored", "approved", "rejected")
 
 
 def init_db():
@@ -67,6 +74,14 @@ def init_db():
                 year       INTEGER,
                 tags       TEXT,
                 is_active  INTEGER DEFAULT 1
+            );
+
+            CREATE TABLE IF NOT EXISTS job_events (
+                id     INTEGER PRIMARY KEY AUTOINCREMENT,
+                job_id INTEGER NOT NULL,
+                status TEXT,
+                at     TEXT,
+                note   TEXT
             );
 
             CREATE TABLE IF NOT EXISTS searches (
@@ -113,7 +128,9 @@ def init_db():
         _add_column(conn, "jobs", "posted_days", "INTEGER")   # age on the result card (list pass)
         _add_column(conn, "jobs", "card_flags", "TEXT")       # JSON list: viewed, saved, promoted ...
         _add_column(conn, "jobs", "prerank", "REAL")          # zero-cost rank used to pick what to read
+        _add_column(conn, "jobs", "follow_up_on", "TEXT")     # ISO date: when to follow up
         _add_column(conn, "searches", "last_opened_at", "TEXT")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_job_events_job ON job_events(job_id)")
 
         for field in CONTACT_FIELDS:
             conn.execute(
@@ -122,6 +139,27 @@ def init_db():
             )
 
         _seed_role_profiles(conn)
+        _backfill_events(conn)
+        _purge_orphan_events(conn)
+
+
+_BACKFILL_FLAG = "tracker_backfilled"
+
+
+def _backfill_events(conn) -> None:
+    """Once: jobs tracked before job_events existed get one event with an unknown date (NULL)."""
+    if conn.execute("SELECT 1 FROM settings WHERE key=?", (_BACKFILL_FLAG,)).fetchone():
+        return
+    conn.execute(
+        f"INSERT INTO job_events (job_id, status, at, note) "
+        f"SELECT id, status, NULL, '' FROM jobs WHERE status IN ({_TRACKED_SQL}) "
+        f"AND NOT EXISTS (SELECT 1 FROM job_events e WHERE e.job_id = jobs.id)")
+    conn.execute("INSERT INTO settings (key, value) VALUES (?, '1')", (_BACKFILL_FLAG,))
+
+
+def _purge_orphan_events(conn) -> None:
+    """Delete events of jobs that no longer exist."""
+    conn.execute("DELETE FROM job_events WHERE job_id NOT IN (SELECT id FROM jobs)")
 
 
 # ---------------------------------------------------------------------------
@@ -257,9 +295,135 @@ def job_keywords(job: dict) -> tuple[list[str], list[str]]:
     return _load(job.get("matched_keywords")), _load(job.get("missing_keywords"))
 
 
-def update_status(job_id, status):
+def get_follow_up_days() -> int:
+    """Days after applying until the follow-up reminder (setting follow_up_days, default 7)."""
+    try:
+        days = int(get_setting("follow_up_days", str(DEFAULT_FOLLOW_UP_DAYS)))
+    except ValueError:
+        return DEFAULT_FOLLOW_UP_DAYS
+    return days if 1 <= days <= 365 else DEFAULT_FOLLOW_UP_DAYS
+
+
+def set_status(job_id: int, status: str, note: str = "") -> bool:
+    """Change a job's status and record an event. False if nothing was changed.
+
+    Refused (False): an unknown job, a status JobPilot does not know, and a move from a tracked
+    status (applied, interview, ...) back to a pre-apply one. The follow-up date is set only when
+    a job moves INTO applied from a pre-apply status (today + follow_up_days) and cleared for
+    every other status. This is the one way to change the status: add-ons (e.g. auto-apply)
+    call it too, once you confirmed."""
+    if status not in PRE_APPLY_STATUSES + TRACKED_STATUSES:
+        return False
+    now = datetime.now().isoformat(timespec="seconds")
     with _connect() as conn:
+        row = conn.execute("SELECT status FROM jobs WHERE id=?", (job_id,)).fetchone()
+        if not row:
+            return False
+        was_tracked = row["status"] in TRACKED_STATUSES
+        if was_tracked and status not in TRACKED_STATUSES:
+            return False
         conn.execute("UPDATE jobs SET status=? WHERE id=?", (status, job_id))
+        if status != "applied":
+            conn.execute("UPDATE jobs SET follow_up_on=NULL WHERE id=?", (job_id,))
+        elif not was_tracked:
+            due = (date.today() + timedelta(days=get_follow_up_days())).isoformat()
+            conn.execute("UPDATE jobs SET follow_up_on=? WHERE id=?", (due, job_id))
+        conn.execute("INSERT INTO job_events (job_id, status, at, note) VALUES (?, ?, ?, ?)",
+                     (job_id, status, now, note.strip()))
+    return True
+
+
+def update_status(job_id, status) -> bool:
+    """Older name of set_status()."""
+    return set_status(job_id, status)
+
+
+def add_job_note(job_id: int, note: str) -> bool:
+    """Record a note in the job's history under its current status."""
+    note = (note or "").strip()
+    job = get_job(job_id)
+    if not note or not job:
+        return False
+    with _connect() as conn:
+        conn.execute("INSERT INTO job_events (job_id, status, at, note) VALUES (?, ?, ?, ?)",
+                     (job_id, job["status"], datetime.now().isoformat(timespec="seconds"), note))
+    return True
+
+
+def get_job_events(job_id: int) -> list[dict]:
+    """The history of a job, oldest first. `at` is None when the date is unknown."""
+    with _connect() as conn:
+        rows = conn.execute("SELECT * FROM job_events WHERE job_id=? ORDER BY id", (job_id,))
+        return [dict(r) for r in rows]
+
+
+def set_follow_up(job_id: int, on: date | datetime | str | None) -> None:
+    """Set the follow-up date, or clear it with None.
+
+    Accepts a date, a datetime or an ISO string and stores it as YYYY-MM-DD.
+    Raises ValueError for anything else."""
+    if on is None or on == "":
+        value = None
+    elif isinstance(on, datetime):
+        value = on.date().isoformat()
+    elif isinstance(on, date):
+        value = on.isoformat()
+    elif isinstance(on, str):
+        text = on.strip()
+        try:
+            value = date.fromisoformat(text).isoformat()
+        except ValueError:
+            value = datetime.fromisoformat(text).date().isoformat()   # ValueError if malformed
+    else:
+        raise ValueError(f"Not a date: {on!r}")
+    with _connect() as conn:
+        conn.execute("UPDATE jobs SET follow_up_on=? WHERE id=?", (value, job_id))
+
+
+def clear_follow_up(job_id: int) -> None:
+    set_follow_up(job_id, None)
+
+
+def postpone_follow_up(job_id: int, note: str = "Followed up") -> None:
+    """You followed up: note it and set the next reminder to today + follow_up_days."""
+    add_job_note(job_id, note)
+    set_follow_up(job_id, date.today() + timedelta(days=get_follow_up_days()))
+
+
+def get_follow_ups_due(today: date | None = None) -> list[dict]:
+    """Applied jobs whose follow-up date is today or earlier, oldest reminder first."""
+    day = (today or date.today()).isoformat()
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM jobs WHERE status='applied' AND follow_up_on IS NOT NULL "
+            "AND follow_up_on<=? ORDER BY follow_up_on, id", (day,)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_tracked_jobs() -> list[dict]:
+    """Jobs you applied to (any status after approved), newest status change first."""
+    with _connect() as conn:
+        rows = conn.execute(
+            f"SELECT * FROM jobs WHERE status IN ({_TRACKED_SQL}) ORDER BY id DESC").fetchall()
+    return [dict(r) for r in rows]
+
+
+def funnel_counts() -> dict:
+    """How far the jobs got: scraped (all but 'listed'), approved, applied, interview, offer.
+
+    Each stage counts the jobs that reached it, so a declined job that had an interview still
+    counts as interview."""
+    with _connect() as conn:
+        def n(where: str) -> int:
+            return conn.execute(f"SELECT COUNT(*) FROM jobs WHERE {where}").fetchone()[0]
+        reached = "EXISTS (SELECT 1 FROM job_events e WHERE e.job_id=jobs.id AND e.status IN ({}))"
+        return {
+            "scraped": n("status<>'listed'"),
+            "approved": n(f"status='approved' OR status IN ({_TRACKED_SQL})"),
+            "applied": n(f"status IN ({_TRACKED_SQL})"),
+            "interview": n("status IN ('interview','offer') OR " + reached.format("'interview','offer'")),
+            "offer": n("status='offer' OR " + reached.format("'offer'")),
+        }
 
 
 def update_cv_path(job_id, cv_path):
@@ -270,27 +434,33 @@ def update_cv_path(job_id, cv_path):
 def delete_all_jobs() -> int:
     """Delete every job. Returns how many were removed."""
     with _connect() as conn:
-        return conn.execute("DELETE FROM jobs").rowcount
+        count = conn.execute("DELETE FROM jobs").rowcount
+        _purge_orphan_events(conn)
+        return count
 
 
 def delete_rejected_jobs() -> int:
     """Delete the jobs you rejected. Returns how many were removed."""
     with _connect() as conn:
-        return conn.execute("DELETE FROM jobs WHERE status='rejected'").rowcount
+        count = conn.execute("DELETE FROM jobs WHERE status='rejected'").rowcount
+        _purge_orphan_events(conn)
+        return count
 
 
 def count_unapplied_jobs_of_search(search_id: int) -> int:
     """Jobs a search found that you have not applied to."""
     with _connect() as conn:
-        return conn.execute("SELECT COUNT(*) FROM jobs WHERE search_id=? AND status<>'applied'",
+        return conn.execute(f"SELECT COUNT(*) FROM jobs WHERE search_id=? AND status NOT IN ({_TRACKED_SQL})",
                             (search_id,)).fetchone()[0]
 
 
 def delete_unapplied_jobs_of_search(search_id: int) -> int:
     """Delete the jobs a search found, except those marked as applied. Returns how many."""
     with _connect() as conn:
-        return conn.execute("DELETE FROM jobs WHERE search_id=? AND status<>'applied'",
-                            (search_id,)).rowcount
+        count = conn.execute(f"DELETE FROM jobs WHERE search_id=? AND status NOT IN ({_TRACKED_SQL})",
+                             (search_id,)).rowcount
+        _purge_orphan_events(conn)
+        return count
 
 
 def start_over() -> None:
@@ -300,6 +470,7 @@ def start_over() -> None:
     with _connect() as conn:
         for table in ("jobs", "searches", "role_cvs"):
             conn.execute(f"DELETE FROM {table}")
+        _purge_orphan_events(conn)
 
 
 # ---------------------------------------------------------------------------
@@ -475,7 +646,8 @@ def _seed_role_profiles(conn) -> None:
             return
         in_use = any(conn.execute(f"SELECT 1 FROM {t} LIMIT 1").fetchone()
                      for t in ("jobs", "searches", "role_cvs"))
-        if in_use or conn.execute("SELECT 1 FROM settings WHERE key<>?", (_SAMPLE_FLAG,)).fetchone():
+        if in_use or conn.execute("SELECT 1 FROM settings WHERE key NOT IN (?, ?)",
+                                                (_SAMPLE_FLAG, _BACKFILL_FLAG)).fetchone():
             conn.execute("INSERT INTO settings (key, value) VALUES (?, '1')", (_SAMPLE_FLAG,))
             return
         source = paths.SAMPLE_PROFILE
