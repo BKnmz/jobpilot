@@ -18,7 +18,7 @@ from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
 MASTER = 1024                       # drawn large, then scaled down for smooth edges
-TOP, BOTTOM = (0x9B, 0x7B, 0xD4), (0x6E, 0x4B, 0xB8)    # gradient, top to bottom
+TOP, BOTTOM = (0x7E, 0x5B, 0xBE), (0x52, 0x32, 0x96)    # gradient, top to bottom
 
 
 def _glyph_mask() -> Image.Image:
@@ -32,11 +32,11 @@ def _glyph_mask() -> Image.Image:
         return [v * scale for v in values]
 
     w = 104                         # stroke width
-    sx = 462                        # centre line of the shared stem
+    sx = 512                        # centre line of the shared stem
     top = 205                       # top of the letter
     bowl_h, bowl_w = 404, 300       # P bowl: height, and how far it reaches right of the stem
-    hook_r = 152                    # J hook: outer radius
-    hook_cy = 645                   # where the stem ends and the hook starts to curve
+    hook_r = bowl_h / 2             # J hook: same outer radius as the P's half circle
+    hook_cy = 615                   # where the stem ends and the hook starts to curve
 
     # shared stem, from the top of the P down to where the J hook begins
     d.rectangle(s(sx - w / 2, top, sx + w / 2, hook_cy), fill=255)
@@ -51,14 +51,13 @@ def _glyph_mask() -> Image.Image:
     d.rectangle(s(ix0, top + w, ix1 - r_in, top + bowl_h - w), fill=0)
     d.pieslice(s(ix1 - 2 * r_in, top + w, ix1, top + bowl_h - w), 270, 90, fill=0)
 
-    # J hook: lower half of a ring whose right edge is the stem's right edge, leaving to the left
+    # J hook: the lower half of a ring as wide as the P's half circle, its right edge on the
+    # stem's right edge, ending upward on the left with a round cap
     cx = sx + w / 2 - hook_r
     d.pieslice(s(cx - hook_r, hook_cy - hook_r, cx + hook_r, hook_cy + hook_r), 0, 180, fill=255)
     inner = hook_r - w
     d.pieslice(s(cx - inner, hook_cy - inner, cx + inner, hook_cy + inner), 0, 180, fill=0)
-    # a short upturn at the free end of the hook, like the tail of a J
-    d.rectangle(s(cx - hook_r, hook_cy - 90, cx - hook_r + w, hook_cy), fill=255)
-    d.pieslice(s(cx - hook_r, hook_cy - 90 - w / 2, cx - hook_r + w, hook_cy - 90 + w / 2), 180, 360, fill=255)
+    d.ellipse(s(cx - hook_r, hook_cy - w / 2, cx - hook_r + w, hook_cy + w / 2), fill=255)
 
     return mask.resize((MASTER, MASTER), Image.LANCZOS)
 
