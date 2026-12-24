@@ -238,7 +238,9 @@ class Portal:
     label = ""                # shown to the user ("Indeed")
     hosts: tuple = ()         # host suffixes ("indeed.com", "indeed.de")
     side_pane = False         # True: clicking a card shows the job beside the list, no navigation
-    flow = "two_pass"         # "two_pass" (list pass, pre-rank, details) or "legacy" (read as it goes)
+    flow = "two_pass"         # "two_pass" (list pass, pre-rank, details); LinkedIn has its own code
+    result_pages = MAX_RESULT_PAGES   # result pages the list pass reads
+    lazy_list = False         # True: scroll the results page first so that all cards render
     volatile_params: set = set()   # query parameters that do not change which search it is
     examples: tuple = ()      # (country, example search URL) pairs shown on the Searches page
     has_past_week = False     # True when the portal has a "posted in the past week" URL parameter

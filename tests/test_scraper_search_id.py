@@ -34,7 +34,7 @@ def test_scrape_open_tabs_passes_the_matched_search_id(monkeypatch):
     monkeypatch.setattr(scraper, "_scrape_linkedin_tab",
                         lambda page, **kw: seen.append(("li", {k: v for k, v in kw.items() if k != "opts"})) or (0, 0))
     monkeypatch.setattr(scraper, "_scrape_stepstone_tab",
-                        lambda page, **kw: seen.append(("st", kw)) or (0, 0))
+                        lambda page, **kw: seen.append(("st", {k: v for k, v in kw.items() if k != "opts"})) or (0, 0))
     scraper.scrape_open_tabs()
     assert seen == [("li", {"role_profile": 5, "language": "en", "search_id": ids["LI"]}),
                     ("st", {"role_profile": 6, "language": "de", "search_id": ids["ST"]})]

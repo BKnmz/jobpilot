@@ -199,7 +199,7 @@ def test_stepstone_keeps_its_old_selectors_and_url_rules():
         "https://www.stepstone.de/stellenangebote--x--123-inline.html"
     assert stepstone.absolute_job_url("https://www.stepstone.de/a?b=1") == "https://www.stepstone.de/a"
     p = stepstone.PORTAL
-    assert p.flow == "legacy" and p.is_search_page("https://www.stepstone.de/jobs/planner")
+    assert p.result_pages == 1 and p.is_search_page("https://www.stepstone.de/jobs/planner")
     assert p.is_search_page("https://www.stepstone.de/stellenangebote--x--1-inline.html")
     assert not p.is_search_page("https://www.stepstone.de/")
 
@@ -341,7 +341,7 @@ def test_match_search_knows_every_portal_and_never_guesses_in_strict_mode():
 def test_only_results_pages_of_listable_portals_count_for_reading_later():
     assert scraper._listable_portal("https://de.indeed.com/jobs?q=x").name == "indeed"
     assert scraper._listable_portal("https://www.linkedin.com/jobs/search-results/?keywords=a").name == "linkedin"
-    assert scraper._listable_portal("https://www.stepstone.de/jobs/planner") is None            # one-pass portal
+    assert scraper._listable_portal("https://www.stepstone.de/jobs/planner").name == "stepstone"
     assert scraper._listable_portal("https://de.indeed.com/viewjob?jk=a") is None
     assert scraper._listable_portal("https://example.com/") is None
 

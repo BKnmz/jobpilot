@@ -1,9 +1,9 @@
 """
 stepstone.py - reader for StepStone (stepstone.de). Ported from the old scraper code unchanged.
 
-StepStone is read in one pass (flow = "legacy"): the scraper walks the cards of the open results page,
-then opens every new job page for its description. It has no list pass, pre-rank or top-N yet; the
-selectors below are the ones that code always used (not re-checked live, StepStone is behind a bot wall).
+StepStone uses the common two passes: list the cards of the open results page (no further pages),
+pre-rank them, then open the job pages of the best ones. The
+selectors below are the ones the scraper always used (not re-checked live, StepStone is behind a bot wall).
 """
 from urllib.parse import urlsplit
 
@@ -45,7 +45,8 @@ class StepStonePortal(Portal):
     name = "stepstone"
     label = "StepStone"
     hosts = ("stepstone.de",)
-    flow = "legacy"
+    result_pages = 1
+    lazy_list = True
     examples = (("Germany", "https://www.stepstone.de/jobs/project-manager/in-berlin"),)
 
     def is_search_page(self, url: str) -> bool:
@@ -53,7 +54,7 @@ class StepStonePortal(Portal):
         return "stepstone.de/jobs" in url or "stepstone.de/stellenangebote" in url
 
     def next_page_url(self, url: str, n: int) -> str:
-        raise NotImplementedError("StepStone is read from the open results page only")
+        raise NotImplementedError("StepStone is read from the open results page only")   # result_pages = 1
 
     def job_id_from_url(self, url: str) -> str:
         return urlsplit(absolute_job_url(url)).path.rsplit("/", 1)[-1]

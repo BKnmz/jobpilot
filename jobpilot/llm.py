@@ -23,6 +23,17 @@ class LLMError(RuntimeError):
     """An AI call failed in a way the user can act on."""
 
 
+class QuotaError(LLMError):
+    """The rate limit or quota was still exhausted after the retries."""
+
+
+# A long batch run may set this to a function that returns True once the user pressed Stop: the
+# waits between retries then end early and nothing further is tried.
+stop_check = None
+
+GEMINI_TIMEOUT_MS = 120_000      # a stalled request must end (writing a CV can take a while)
+
+
 # ---------------------------------------------------------------------------
 # Providers
 # ---------------------------------------------------------------------------
@@ -96,11 +107,15 @@ class GeminiProvider(Provider):
     def __init__(self):
         self._no_json_mode: set[str] = set()
 
-    def list_models(self) -> list[str]:
+    def _client(self):
         import google.genai as genai
 
+        return genai.Client(api_key=self.require_key(),
+                            http_options=genai.types.HttpOptions(timeout=GEMINI_TIMEOUT_MS))
+
+    def list_models(self) -> list[str]:
         names = []
-        with genai.Client(api_key=self.require_key()) as client:
+        with self._client() as client:
             for m in client.models.list():
                 actions = getattr(m, "supported_actions", None) or []
                 name = (getattr(m, "name", "") or "").removeprefix("models/")
@@ -119,8 +134,6 @@ class GeminiProvider(Provider):
         return pick_gemini_default(models, task)
 
     def generate(self, prompt, *, model, system=None, want_json=False, max_tokens=None) -> str:
-        import google.genai as genai
-
         config: dict = {}
         if system:
             config["system_instruction"] = system
@@ -132,7 +145,7 @@ class GeminiProvider(Provider):
         def _call(cfg: dict):
             # The client must be used as a context manager; a bare client is
             # closed after the first call and the second one fails.
-            with genai.Client(api_key=self.require_key()) as client:
+            with self._client() as client:
                 return client.models.generate_content(
                     model=model, contents=prompt, config=cfg or None)
 
@@ -678,7 +691,7 @@ def _explain(exc: Exception, provider: Provider, model: str) -> LLMError:
             f"The model '{model}' is not available for your {provider.label} key. "
             f"Choose another one in 1 Setup → AI models. ({msg[:160]})")
     if is_rate_limit(exc):
-        return LLMError(f"{provider.label} rate limit or quota reached for '{model}': {msg[:300]}")
+        return QuotaError(f"{provider.label} rate limit or quota reached for '{model}': {msg[:300]}")
     if is_retryable(exc):
         return LLMError(f"{provider.label} is busy right now ('{model}'). Try again in a few minutes, "
                         f"or pick another model in 1 Setup. ({msg[:200]})")
@@ -693,6 +706,20 @@ def _is_model_unavailable(exc: Exception) -> bool:
     return "404 not_found" in msg or "is not found for api version" in msg
 
 
+def _stopped() -> bool:
+    return bool(stop_check and stop_check())
+
+
+def _wait(seconds: float) -> None:
+    """Sleep before a retry; in short steps when a stop_check is set, so Stop ends the wait."""
+    if stop_check is None:
+        time.sleep(seconds)
+        return
+    end = time.monotonic() + seconds
+    while not _stopped() and (left := end - time.monotonic()) > 0:
+        time.sleep(min(0.5, left))
+
+
 def _try_model(provider: Provider, model: str, prompt: str, system: str | None,
                want_json: bool, max_tokens: int | None, retries: int) -> str:
     delay = RETRY_DELAY
@@ -704,9 +731,10 @@ def _try_model(provider: Provider, model: str, prompt: str, system: str | None,
             if is_retryable(exc) and attempt < retries - 1:
                 why = "Rate limit hit" if is_rate_limit(exc) else "Service busy"
                 print(f"    {why} — waiting {delay}s before retry {attempt + 2}/{retries}...")
-                time.sleep(delay)
+                _wait(delay)
                 delay *= 2
-                continue
+                if not _stopped():
+                    continue
             raise
     raise LLMError("No answer after retries.")
 
@@ -725,21 +753,27 @@ def generate(prompt: str, *, task: str = "write", system: str | None = None,
     """Run one prompt with the active provider. Waits and retries on rate limits and outages.
 
     If the chosen model is not available, or its quota stays exhausted after the retries,
-    the recommended model for the task is tried once."""
+    the recommended model for the task is tried once. When that works, it is used for the rest of
+    this process instead of the failing one (the saved setting is not changed)."""
     provider = active_provider()
+    replaced = vars(provider).setdefault("replaced_models", {})
     model = model_for(task, provider)
+    model = replaced.get(model, model)
     try:
         return _try_model(provider, model, prompt, system, want_json, max_tokens, retries)
     except Exception as exc:
         first_error = exc
-    if _is_model_unavailable(first_error) or is_rate_limit(first_error):
+    if not _stopped() and (_is_model_unavailable(first_error) or is_rate_limit(first_error)):
         fallback = recommended_model(task, provider)
         if fallback and fallback != model:
             print(f"    '{model}' failed; trying the recommended model '{fallback}' instead.")
             try:
-                return _try_model(provider, fallback, prompt, system, want_json, max_tokens, 1)
+                answer = _try_model(provider, fallback, prompt, system, want_json, max_tokens, 1)
+                replaced[model] = fallback
+                return answer
             except Exception as exc:
-                raise LLMError(f"Model '{model}' failed: {_explain(first_error, provider, model)} "
+                kind = QuotaError if is_rate_limit(first_error) or is_rate_limit(exc) else LLMError
+                raise kind(f"Model '{model}' failed: {_explain(first_error, provider, model)} "
                                f"Then the recommended model '{fallback}' failed too: "
                                f"{_explain(exc, provider, fallback)}") from exc
     raise _explain(first_error, provider, model) from first_error

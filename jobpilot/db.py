@@ -17,7 +17,7 @@ CONTACT_FIELDS = ("full_name", "email", "phone", "location", "linkedin_url", "we
 def _connect():
     """Open the database, commit on success, roll back on error, always close."""
     paths.DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(paths.DB_PATH)
+    conn = sqlite3.connect(paths.DB_PATH, timeout=30)    # reader and scorer write at the same time
     conn.row_factory = sqlite3.Row
     try:
         yield conn
@@ -129,7 +129,9 @@ def init_db():
         _add_column(conn, "jobs", "card_flags", "TEXT")       # JSON list: viewed, saved, promoted ...
         _add_column(conn, "jobs", "prerank", "REAL")          # zero-cost rank used to pick what to read
         _add_column(conn, "jobs", "follow_up_on", "TEXT")     # ISO date: when to follow up
+        _add_column(conn, "jobs", "read_failures", "INTEGER") # failed tries to read the description
         _add_column(conn, "searches", "last_opened_at", "TEXT")
+        _add_column(conn, "searches", "auto", "INTEGER DEFAULT 0")   # see sync_auto_searches
         conn.execute("CREATE INDEX IF NOT EXISTS idx_job_events_job ON job_events(job_id)")
 
         for field in CONTACT_FIELDS:
@@ -168,7 +170,10 @@ def _purge_orphan_events(conn) -> None:
 
 def insert_job(title, company, location, jd_text, source_url, role_profile=None, language=None,
                search_id=None):
-    """Store a job as 'new'. True when it was stored, False when that source URL is already known."""
+    """Store a job as 'new'. True when it was stored, False when that source URL is already known.
+
+    The description decides the language when it is clear; else `language` is kept."""
+    language = languages.detect(jd_text) or language
     with _connect() as conn:
         cur = conn.execute(
             """
@@ -230,8 +235,9 @@ def complete_listed_job(source_url: str, jd_text: str) -> bool:
     if not (jd_text or "").strip():
         return False
     with _connect() as conn:
-        cur = conn.execute("UPDATE jobs SET jd_text=?, status='new' WHERE source_url=? AND status='listed'",
-                           (jd_text, source_url))
+        cur = conn.execute("UPDATE jobs SET jd_text=?, status='new', language=COALESCE(?, language) "
+                           "WHERE source_url=? AND status='listed'",
+                           (jd_text, languages.detect(jd_text), source_url))
         return cur.rowcount > 0
 
 
@@ -243,12 +249,22 @@ def card_flags_of(job: dict) -> list[str]:
         return []
 
 
+MAX_READ_FAILURES = 2     # then a listed job is no longer picked for automatic reading
+
+
+def add_read_failure(source_url: str) -> None:
+    with _connect() as conn:
+        conn.execute("UPDATE jobs SET read_failures=COALESCE(read_failures, 0) + 1 WHERE source_url=?",
+                     (source_url,))
+
+
 def get_unread_listed(search_ids=None, limit: int | None = None) -> list[dict]:
-    """Listed jobs still without a description, best pre-rank first.
+    """Listed jobs still without a description, best pre-rank first. Jobs that could not be read
+    MAX_READ_FAILURES times are left out.
 
     search_ids: only the jobs of these searches (rows without a search stay out); None = every
     listed job. Ranks are only comparable inside one search."""
-    sql = "SELECT * FROM jobs WHERE status='listed'"
+    sql = f"SELECT * FROM jobs WHERE status='listed' AND COALESCE(read_failures, 0) < {MAX_READ_FAILURES}"
     params: tuple = ()
     if search_ids is not None:
         ids = [int(i) for i in search_ids]
@@ -528,6 +544,36 @@ def insert_search(platform: str, role_profile: int, search_url: str, label: str,
             """,
             (platform, role_profile, search_url, label, language),
         )
+
+
+# searches.auto: 0 = pasted by the user, 1 = generated, 2 = generated, no longer wanted but kept
+# because jobs point to it.
+def sync_auto_searches(wanted: list[dict]) -> None:
+    """Make the generated searches match `wanted` (from search_builder.build_searches).
+
+    Searches the user pasted are never changed or deleted, also when `wanted` has the same URL.
+    A generated search that no longer applies is deleted, or only deactivated when it has jobs,
+    so their search_id stays valid. A search the user switched off stays off."""
+    by_url = {s["search_url"]: s for s in wanted}
+    with _connect() as conn:
+        for row in conn.execute("SELECT id, search_url, auto FROM searches").fetchall():
+            new = by_url.pop(row["search_url"], None)
+            if not row["auto"]:
+                continue
+            if new:
+                conn.execute("UPDATE searches SET platform=?, role_profile=?, label=?, language=? WHERE id=?",
+                             (new["platform"], new["role_profile"], new["label"], new["language"], row["id"]))
+                if row["auto"] == 2:
+                    conn.execute("UPDATE searches SET auto=1, active=1, last_opened_at=NULL WHERE id=?",
+                                 (row["id"],))
+            elif conn.execute("SELECT 1 FROM jobs WHERE search_id=?", (row["id"],)).fetchone():
+                if row["auto"] == 1:
+                    conn.execute("UPDATE searches SET auto=2, active=0 WHERE id=?", (row["id"],))
+            else:
+                conn.execute("DELETE FROM searches WHERE id=?", (row["id"],))
+        conn.executemany(
+            "INSERT INTO searches (platform, role_profile, search_url, label, language, auto) "
+            "VALUES (:platform, :role_profile, :search_url, :label, :language, 1)", list(by_url.values()))
 
 
 def get_all_searches() -> list[dict]:

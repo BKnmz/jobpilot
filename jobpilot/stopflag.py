@@ -13,6 +13,7 @@ from . import paths
 
 STOP_FILE = paths.HOME / "scrape.stop"
 LOCK_FILE = paths.HOME / "scrape.lock"
+FIND_FILE = paths.HOME / "find.lock"      # PID of a find run: it scores too, so score.py must not
 
 
 def request_stop() -> None:
@@ -55,10 +56,10 @@ def pid_alive(pid: int) -> bool:
     return True
 
 
-def lock_holder() -> int | None:
+def lock_holder(path=None) -> int | None:
     """PID of the scraper that holds the lock, or None when nothing lives behind it."""
     try:
-        pid = int(LOCK_FILE.read_text(encoding="utf-8").strip())
+        pid = int((path or LOCK_FILE).read_text(encoding="utf-8").strip())
     except (OSError, ValueError):
         return None
     return pid if pid_alive(pid) else None

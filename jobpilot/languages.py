@@ -4,6 +4,8 @@ languages.py — everything that differs per output language.
 Adding a language means adding one entry to LANGUAGES. CVs are written
 directly in the target language by the model, never translated from English.
 """
+import re
+from collections import Counter
 from dataclasses import dataclass, field
 
 
@@ -125,6 +127,30 @@ def get(code: str | None) -> Language:
 
 def codes() -> list[str]:
     return list(LANGUAGES)
+
+
+# Frequent function words that tell the four languages apart. Words common to two of them ("in",
+# "die", "de" in Turkish) are left out or listed once; technical terms never count.
+_COMMON_WORDS = {
+    "en": frozenset("the and of to with for you your our we are is will be as or this that from have who".split()),
+    "de": frozenset("der die das und mit für wir sie du dein deine ihr ist sind ein eine einen einer zu im den "
+                    "dem des von auf bei oder auch als nicht werden unser unsere sowie dich dir bieten zur zum".split()),
+    "tr": frozenset("ve bir bu için ile olarak olan veya gibi daha en çok her deneyim tercihen konusunda "
+                    "sahip yıl gerekli aranan".split()),
+    "es": frozenset("de la el los las y en con para que por un una su del se nuestro nuestra experiencia "
+                    "como más".split()),
+}
+_MIN_HITS = 5
+_SHARED = frozenset("de la en que un se".split())    # French uses these too: no proof of Spanish
+
+
+def detect(text: str | None) -> str | None:
+    """'en', 'de', 'tr' or 'es' from the common words of a text, None when unsure."""
+    words = Counter(re.findall(r"[^\W\d_]+", (text or "").replace("İ", "i").lower()))
+    scores = {code: sum(words[w] for w in common) for code, common in _COMMON_WORDS.items()}
+    (best, hits), (_, second) = sorted(scores.items(), key=lambda kv: kv[1], reverse=True)[:2]
+    distinct = sum(1 for w in _COMMON_WORDS[best] if words[w] and w not in _SHARED)
+    return best if hits >= _MIN_HITS and distinct >= 4 and hits >= 1.5 * second else None
 
 
 def experience_headings() -> set[str]:

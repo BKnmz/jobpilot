@@ -13,7 +13,7 @@ loaded, so read_detail is a best-effort reader (h1 and the largest text block) a
 import re
 from urllib.parse import urlsplit
 
-from .base import BlockSignals, Portal, clean_text, get_int_param, parse_age_days, with_params
+from .base import BlockSignals, Portal, clean_text, get_int_param, parse_age_days, search_key_of, with_params
 
 BASE = "https://www.kariyer.net"
 
@@ -93,6 +93,12 @@ class KariyerPortal(Portal):
 
     def is_search_page(self, url: str) -> bool:
         return self.matches(url) and urlsplit(url).path.startswith("/is-ilanlari")
+
+    def search_key(self, url: str) -> str:
+        volatile = self.volatile_params | {"date"}                  # past-week filter
+        if urlsplit(url).path.rstrip("/") != "/is-ilanlari":
+            volatile.add("ct")    # on /is-ilanlari/<city> the site adds that city's codes itself
+        return search_key_of(url, volatile)
 
     def next_page_url(self, url: str, n: int) -> str:
         page = max(1, get_int_param(url, "cp", 1)) + n
