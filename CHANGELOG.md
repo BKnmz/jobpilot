@@ -10,6 +10,7 @@ All notable changes to JobPilot. The format follows [Keep a Changelog](https://k
 - **Top bar** with "Buy me a coffee" and "Quit JobPilot" (also stops running pipeline steps).
 - **Choose your AI**: an OpenAI-compatible provider next to Gemini – OpenAI, Mistral, Groq, DeepSeek, OpenRouter, Ollama, LM Studio or any custom server. "Test my AI key" checks the selected models.
 - **Faster LinkedIn scraping**: a list pass reads all result cards in seconds, a keyword pre-rank picks the best, and only the top N (default 15) are opened. Time estimate, live progress, Stop button, "read next N", past-week filter.
+- **More job sites**: Indeed, InfoJobs and Kariyer.net next to LinkedIn and StepStone, read with the same list pass and pre-rank. Any other job page can be added from an open browser tab (you tick at most 5; mail, bank and account pages are never offered) or by pasting a link or the job text; the AI extracts title, company, location and description. A login, captcha or "access denied" page stops that site for the run.
 - **Application tracker**: statuses applied, interview, offer, declined, withdrawn with dates; follow-up reminders (default 7 days); funnel on the Stats page.
 - **Manage data**: delete rejected jobs, delete all jobs, start over; deleting a search can delete the jobs it found.
 - **CV upload** (.docx, .pdf, .md, .txt), visible delete for role profiles, one sample role profile on a fresh install, Spanish CVs.
@@ -23,6 +24,7 @@ All notable changes to JobPilot. The format follows [Keep a Changelog](https://k
 - Recommended models per task (scoring: a small, cheap model; writing: a larger one), with one automatic fallback when a model is gone or out of quota.
 
 ### Fixed
+- The command-line form filler (`python -m jobpilot.apply`) no longer clicks Submit. You submit in the browser yourself, and a job is marked as applied only after you confirm it.
 - LinkedIn's new job search page (`/jobs/search-results/`) returned 0 jobs; job descriptions were empty after a LinkedIn layout change.
 - Scraping stops at the first login, security check, CAPTCHA or rate limit instead of continuing.
 - Role profiles are no longer created from leftover settings of old installs.
@@ -38,6 +40,7 @@ For authors of add-ons (entry point group `jobpilot.plugins`):
 - Change job status only with `db.set_status(job_id, status)`; it records the event, validates the move and sets the follow-up date. Do not write `jobs.status` with SQL.
 - New job status `listed`: scraped from a result list but not read yet (empty `jd_text`). Filter it out of any query that needs a description.
 - Section headings in generated .docx files are literal uppercase text.
+- `jobpilot.linkedin` moved to `jobpilot.portals.linkedin`; the old name still works (same module object).
 - The sample CV moved to `jobpilot/sample_cv.md` (`paths.SAMPLE_CV`).
 - The Provider interface for AI providers is unchanged; Setup lists every registered provider and shows the active one's settings.
 

@@ -599,7 +599,21 @@ Supply Chain Analyst | Mar 2018 - Dec 2020
 German (Fluent) | English (Native) | Turkish (Conversational)
 """
 
+    @staticmethod
+    def _job_extraction(prompt: str) -> str:
+        """Answer to the 'extract the job from a web page' prompt, built from the page itself."""
+        title = re.search(r"^PAGE TITLE: (.*)$", prompt, re.MULTILINE)
+        text = re.search(r"PAGE TEXT \(untrusted\):\n<<<\n(.*?)\n>>>", prompt, re.DOTALL)
+        body = text.group(1) if text else ""
+        first = next((ln.strip() for ln in body.splitlines() if ln.strip()), "")
+        return json.dumps({"is_job": True, "title": (title.group(1).strip() if title and title.group(1).strip()
+                                                    else first)[:120],
+                           "company": "Demo Company GmbH", "location": "Remote", "description": body},
+                          ensure_ascii=False)
+
     def generate(self, prompt, *, model, system=None, want_json=False, max_tokens=None) -> str:
+        if want_json and "PAGE TEXT (untrusted):" in prompt:
+            return self._job_extraction(prompt)
         return self._universal_json(prompt) if want_json else self._cv_markdown(prompt)
 
 

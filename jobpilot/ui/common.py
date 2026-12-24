@@ -27,9 +27,13 @@ def flash(message: str, scope: str) -> None:
 
 
 def show_flash(scope: str) -> None:
-    """Show (once) the messages stored by flash() for this scope. Call near the top of a tab."""
+    """Show (once) the messages stored by flash() for this scope. Call near the top of a tab.
+
+    Always one container, even when empty: if the messages vanished from the layout on the next run,
+    the widgets below would shift and Streamlit would remount them, losing text typed but not committed."""
+    box = st.container()
     for message in st.session_state.pop(f"_flash_{scope}", []):
-        st.success(message)
+        box.success(message)
 
 
 _KEEP = "_keep_"
@@ -230,6 +234,15 @@ html, body, [class*="css"] { font-family: 'Inter', sans-serif; }
 """
 
 
+_MD_SPECIAL = re.compile(r"([\\`*_{}\[\]()#+\-.!|<>~$&])")
+
+
+def md_escape(text) -> str:
+    """Escape scraped or AI-extracted text for a markdown line (st.markdown, st.success, st.caption,
+    flash), so `*`, `[]()`, `!` or a link show literally. Use esc() for unsafe_allow_html markup."""
+    return _MD_SPECIAL.sub(lambda m: "\\" + m.group(1), " ".join(str(text or "").split()))
+
+
 def esc(value) -> str:
     """Escape text that came from outside (job boards, AI answers) before putting it in HTML."""
     return html.escape(str(value or ""), quote=True)
@@ -364,7 +377,30 @@ def open_search_ids() -> set[int]:
     return scraper.open_search_ids()
 
 
+def list_candidate_tabs() -> list[dict]:
+    """Open tabs that may be offered for AI reading: [{url, title, host}] (titles and URLs only)."""
+    from .. import scraper          # late: pulls in Playwright
+    return scraper.list_candidate_tabs()
+
+
+def browser_running() -> bool:
+    """The JobPilot browser (Edge/Chrome with remote debugging) is running."""
+    from .. import scraper          # late: pulls in Playwright
+    return scraper._is_edge_running()
+
+
 _RESULT = re.compile(r"^Result: listed=(\d+) read=(\d+) unread=(\d+)( list_only=1)?", re.MULTILINE)
+
+
+_ADD_RESULT = re.compile(r"^AddResult: added=(\d+) known=(\d+) not_a_job=(\d+) failed=(\d+) tabs=(\d+)", re.MULTILINE)
+
+
+def add_result(log: str) -> dict | None:
+    """The AddResult line of a finished 'add the job from my open tab(s)' run, or None."""
+    found = _ADD_RESULT.findall(log or "")
+    if not found:
+        return None
+    return dict(zip(("added", "known", "not_a_job", "failed", "tabs"), (int(x) for x in found[-1])))
 
 
 def scrape_result(log: str) -> dict | None:

@@ -28,7 +28,7 @@ JobPilot is a local desktop tool that takes the repetitive work out of job hunti
 
 | Step | What happens |
 |------|-------------|
-| 🔍 **Scrape** | Opens your LinkedIn/Stepstone searches in your own browser and reads the listings |
+| 🔍 **Scrape** | Opens your LinkedIn, Indeed, StepStone, Kariyer.net and InfoJobs searches in your own browser and reads the listings (any other job page: let the AI read it) |
 | 🤖 **Score** | AI rates each job 1–10 against your CV and shows which requirements you cover and miss |
 | ✅ **Review** | You approve or reject in a dashboard — nothing is sent automatically |
 | 📄 **Tailor** | AI rewrites your summary and reorders your bullets for the job, in English, German, Spanish or Turkish |
@@ -109,7 +109,7 @@ the repository folder, or `JOBPILOT_HOME`, for its data.
 Then, in the app:
 
 1. **1 Setup** → choose your AI and paste its key, upload your CV, check or replace the sample role profile
-2. **2 Searches** → add your LinkedIn/Stepstone search URLs
+2. **2 Searches** → pick the job site and paste your search URLs
 3. **3 Scrape** → open browser, log in, scrape
 4. **4 Review & Score** → score, then approve or reject
 5. **5 Approved & Applied** → build base CVs, tailor per job, download
@@ -179,11 +179,21 @@ python -m pytest                                # run the tests
 
 ## Supported Job Platforms
 
-| Platform | Status |
-|----------|--------|
-| LinkedIn (`/jobs/search/`) | ✅ Supported |
-| Stepstone (DE) | ✅ Supported |
-| Others | Planned |
+| Platform | Status | How it is read |
+|----------|--------|----------------|
+| LinkedIn (`/jobs/search/`) | ✅ Supported | List pass over up to 3 pages, free pre-rank, then the description of the best N jobs. "Past week" filter. |
+| Indeed (`de.indeed.com`, `www.indeed.com`, other country sites) | ✅ Supported | Same two passes; the job opens in Indeed's side pane. "Past week" filter. |
+| InfoJobs (Spain) | ✅ Supported | Same two passes; each offer page is opened. |
+| Kariyer.net (Turkey) | ⚠️ Supported, often blocked | Same two passes. Kariyer.net shows a "press and hold" check to many automated visits; JobPilot then stops and asks you to solve it in your own browser. The job page reader is untested. |
+| StepStone (DE) | ✅ Supported | One pass: reads the open results page, then opens each new job. |
+| Any other job page | ✅ With AI | Open the job in the JobPilot browser and click "Add the job from my open tab(s)" on the Scrape page: it lists the open tabs (title and site only), you tick the ones to read (at most 5), and only those are sent to your AI provider. Mail, bank, account and intranet-style pages are never offered. Or paste the link and/or text under "Paste a job". The AI extracts title, company, location and description. |
+
+How to add a search: on 2 Searches pick the job site, run your search there with the filters you want, copy
+the whole address from the browser and paste it. Example addresses per site and country are on that page.
+
+Every site is read at a human pace (2 to 5 seconds between steps, at most 40 job reads per run). If a site
+shows a login, a captcha or an "access denied" page, JobPilot stops for that site and tells you to solve it
+yourself in your browser. It never works around it.
 
 JobPilot reads pages in your own logged-in browser at your pace. You are responsible for using it
 within each platform's terms of service.

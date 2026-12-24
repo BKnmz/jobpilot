@@ -6,7 +6,7 @@ from datetime import date
 import streamlit as st
 
 from ... import db, languages, llm, paths, plugins
-from ..common import esc, heading, intro, link, profile_labels, run_module, show_path
+from ..common import esc, heading, intro, link, md_escape, profile_labels, run_module, show_path
 
 
 def _base_cv_section(labels: dict[int, str]) -> dict:
@@ -85,11 +85,6 @@ def _cv_cell(job: dict, role_cvs: dict) -> None:
         st.caption("No CV — role or language is not set")
 
 
-def _md(text) -> str:
-    """Escape scraped text for a markdown line, so `*`, `[]()` or `!` show literally."""
-    return re.sub(r"([\\`*_{}\[\]()#+\-.!|<>~$&])", r"\\\1", str(text or ""))
-
-
 def _parse_date(value) -> date | None:
     try:
         return date.fromisoformat(value) if value else None
@@ -141,8 +136,8 @@ def _follow_ups_due() -> None:
     for job in due:
         info, *buttons = st.columns([4, 2, 1.4, 1.4, 1.6])
         with info:
-            st.markdown(f"**{_md(job['title'])}** — {_md(job['company'])}")
-            st.caption(f"Follow up since {_md(job['follow_up_on'])}")
+            st.markdown(f"**{md_escape(job['title'])}** — {md_escape(job['company'])}")
+            st.caption(f"Follow up since {md_escape(job['follow_up_on'])}")
         if buttons[0].button(f"Followed up (+{days} days)", key=f"fu_done_{job['id']}", width="stretch"):
             db.postpone_follow_up(job["id"])
             _toast("Next reminder set")
@@ -172,7 +167,7 @@ def _applied_section() -> None:
             jid = job["id"]
             info, track = st.columns([4, 5])
             with info:
-                st.markdown(f"**{_md(job['title'])}** — {_md(job['company'])}")
+                st.markdown(f"**{md_escape(job['title'])}** — {md_escape(job['company'])}")
                 link(job["source_url"], "View posting")
                 if job["cv_path"]:
                     show_path(paths.resolve(job["cv_path"]), key=f"open_applied_{jid}")
@@ -225,9 +220,9 @@ def render() -> None:
         col_info, col_cv, col_action = st.columns([5, 3.5, 2.5])
 
         with col_info:
-            st.markdown(f"**{_md(job['title'])}** — {_md(job['company'])}")
+            st.markdown(f"**{md_escape(job['title'])}** — {md_escape(job['company'])}")
             lang = (job.get("language") or "").upper()
-            st.caption(f"{_md(job['location'])}  ·  {_md(labels.get(job.get('role_profile'), '—'))}  ·  {lang or '—'}")
+            st.caption(f"{md_escape(job['location'])}  ·  {md_escape(labels.get(job.get('role_profile'), '—'))}  ·  {lang or '—'}")
             link(job["source_url"], "View posting")
 
         with col_cv:

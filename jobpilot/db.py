@@ -168,8 +168,9 @@ def _purge_orphan_events(conn) -> None:
 
 def insert_job(title, company, location, jd_text, source_url, role_profile=None, language=None,
                search_id=None):
+    """Store a job as 'new'. True when it was stored, False when that source URL is already known."""
     with _connect() as conn:
-        conn.execute(
+        cur = conn.execute(
             """
             INSERT OR IGNORE INTO jobs
                 (title, company, location, jd_text, source_url, date_found, status,
@@ -179,6 +180,20 @@ def insert_job(title, company, location, jd_text, source_url, role_profile=None,
             (title, company, location, jd_text, source_url, date.today().isoformat(),
              role_profile, language, search_id),
         )
+        return cur.rowcount > 0
+
+
+def job_status_by_url(source_url: str) -> str | None:
+    """Status of the job stored for this source URL, or None when there is none."""
+    with _connect() as conn:
+        row = conn.execute("SELECT status FROM jobs WHERE source_url=?", (source_url,)).fetchone()
+    return row["status"] if row else None
+
+
+def job_exists(source_url: str) -> bool:
+    """True when a job (in any status) is stored for this source URL."""
+    with _connect() as conn:
+        return conn.execute("SELECT 1 FROM jobs WHERE source_url=?", (source_url,)).fetchone() is not None
 
 
 # A job found by the list pass (title, company, location only) has status 'listed'. Reading its

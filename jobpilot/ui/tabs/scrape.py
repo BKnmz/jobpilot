@@ -2,9 +2,9 @@
 
 import streamlit as st
 
-from ... import db, linkedin, stopflag
+from ... import db, languages, linkedin, llm, stopflag
 from .. import common
-from ..common import heading, intro, kept, run_module, start_module
+from ..common import flash, forget, heading, intro, kept, md_escape, run_module, show_flash, start_module
 
 TOP_N_DEFAULT = 15
 TOP_N_RANGE = (5, linkedin.MAX_NEW_JOBS)
@@ -28,10 +28,37 @@ def _live_progress() -> None:
         st.caption("Stopping after the current job ...")
 
 
+def _add_messages(added: dict) -> None:
+    """Message for a finished 'add the job from my open tab(s)' / 'add by link' run."""
+    if added["added"]:
+        st.success(f"Added {added['added']} job(s). Go to 4 Review & Score to score and approve them.")
+    elif added["known"]:
+        st.info("That job is already in your list.")
+    elif added["not_a_job"]:
+        st.warning("The AI found no single job posting on that page (a list of jobs or another kind of page). "
+                   "Open the page of one job and try again.")
+    elif not added["tabs"]:
+        st.warning("No open tab with a job page was found. Open the job page in the JobPilot browser first "
+                   "(Part 1). Pages of LinkedIn, Indeed, StepStone, Kariyer.net and InfoJobs are read by "
+                   "**Ready to Scrape**, not by this button.")
+    else:
+        st.warning("The page could not be read. Check the log above (AI connection in 1 Setup, or a security "
+                   "check in the tab), or paste the text of the job instead.")
+
+
 def _result_messages(log: str) -> None:
     """One clear message per finished run. Success only when at least one job was read."""
     result = common.scrape_result(log)
-    if "LinkedIn is asking for a login or security check" in log:
+    added = common.add_result(log)
+    if added is not None:
+        _add_messages(added)
+    elif "is showing a security check" in log:
+        portal = log.split("is showing a security check")[0].strip().splitlines()[-1].strip()
+        st.warning(
+            f"{portal} showed a captcha or an access-denied page, so the scrape was stopped on purpose. "
+            f"Open the {portal} tab in your browser, solve it yourself, then scrape again later."
+        )
+    elif "LinkedIn is asking for a login or security check" in log:
         st.warning(
             "LinkedIn asked for a login or security check, so the scrape was stopped on purpose. "
             "Open the LinkedIn tab in Edge, solve it yourself, then scrape again later."
@@ -56,15 +83,125 @@ def _result_messages(log: str) -> None:
     else:
         st.warning(
             "No new jobs were found. Check:\n\n"
-            "- the LinkedIn/Stepstone tab shows a search with results\n"
+            "- the tab shows a search with results (LinkedIn, Indeed, StepStone, Kariyer.net or InfoJobs)\n"
             "- the tab is not on a login or security page\n"
             "- the jobs are not already in your list (change the search or filters)\n"
             "- click **Diagnose** to see what the scraper finds on each tab"
         )
 
 
+def _paste_job(running: bool, lang: str) -> None:
+    """Form: a link and/or the text of one job. With text, the AI reads it here; with only a link, the
+    browser opens the page (needs the JobPilot browser)."""
+    n = st.session_state.get("paste_job_n", 0)
+    st.markdown("**Paste a job**")
+    url_in = kept(st.text_input, "Link of the job (optional)", f"paste_url_{n}", placeholder="https://...")
+    text_in = kept(st.text_area, "Text of the job posting", f"paste_text_{n}", height=160,
+                   placeholder="Paste the whole posting here. Needed when the site cannot be opened by JobPilot.")
+    if not st.button("Add this job", key=f"paste_btn_{n}", disabled=running, width="stretch"):
+        return
+    url, text = url_in.strip(), text_in.strip()
+    if not url and not text:
+        st.error("Paste the link of the job, or its text.")
+    elif url and not url.lower().startswith(("http://", "https://")):
+        st.error("The link must start with http:// or https://")
+    elif text:
+        from ...portals import generic
+        try:
+            with st.spinner("Reading the job with the AI ..."):
+                status, job = generic.add_from_text(url, text, language=lang)
+        except llm.LLMError as exc:
+            st.error(f"The AI could not read the job: {exc}")
+            return
+        except Exception as exc:                      # a provider or network problem: say it, do not crash the page
+            st.error(f"The AI could not read the job: {str(exc).splitlines()[0][:200]}")
+            return
+        if status == "added":
+            flash(f"Added: {md_escape(job['title'])}" + (f" at {md_escape(job['company'])}" if job["company"] else "")
+                  + ". Go to 4 Review & Score to score and approve it.", "scrape")
+            forget(f"paste_url_{n}", f"paste_text_{n}")
+            st.session_state["paste_job_n"] = n + 1
+            st.rerun()
+        elif status == "known":
+            st.info("That job is already in your list.")
+        elif status == "not_a_job":
+            st.warning("The AI found no single job posting in that text. Paste the text of one job.")
+        else:
+            st.error("The text is too short to be a job posting.")
+    elif not common.browser_running():
+        st.error("No browser is open. Click **Open Browser** in Part 1 so JobPilot can open the link, "
+                 "or paste the text of the job as well.")
+    else:
+        st.session_state.pop("scrape_log", None)
+        common.start_scrape(["--add-url", url, "--lang", lang])
+        st.rerun()
+
+
+MAX_TABS = 5
+
+
+def _tab_offer(running: bool, lang: str) -> None:
+    """The tabs found by the button, each with an unticked checkbox. Nothing is sent to the AI until the user
+    ticks tabs and clicks 'Read the selected tabs'."""
+    offer = st.session_state.get("tab_offer")
+    if offer is None:
+        return
+    if not offer:
+        st.info("No open tab to offer. Open the job page in the JobPilot browser (Part 1) first. Pages of "
+                "LinkedIn, Indeed, StepStone, Kariyer.net and InfoJobs are read by **Ready to Scrape**; "
+                "mail, bank and account pages are never offered.")
+        return
+    st.caption(f"Tick the tabs that show ONE job (at most {MAX_TABS}). Only the ticked tabs are read and their text "
+               "is sent to your AI provider.")
+    picked = []
+    for i, tab in enumerate(offer):
+        if st.checkbox(f"{md_escape(tab['title'] or '(no title)')}  ·  {md_escape(tab['host'])}", value=False,
+                       key=f"tab_pick_{i}_{abs(hash(tab['url'])) % 10**8}"):
+            picked.append(tab["url"])
+    col_read, col_cancel = st.columns([3, 1])
+    if col_read.button("Read the selected tabs", key="read_tabs", type="primary", width="stretch", disabled=running):
+        if not picked:
+            st.warning("Tick at least one tab first.")
+        elif len(picked) > MAX_TABS:
+            st.error(f"Tick at most {MAX_TABS} tabs at a time.")
+        else:
+            st.session_state.pop("tab_offer", None)
+            args = ["--add-open-pages", "--lang", lang]
+            for url in picked:
+                args += ["--tab-url", url]
+            common.start_scrape(args)
+            st.rerun()
+    if col_cancel.button("Cancel", key="cancel_tabs", width="stretch"):
+        st.session_state.pop("tab_offer", None)
+        st.rerun()
+
+
+def _add_any_job(running: bool) -> None:
+    """Part 3: jobs from sites JobPilot has no reader for, read by the AI."""
+    st.markdown("""
+    <div class="step-box" style="margin-top:14px">
+      <div class="step-num">Part 3</div>
+      <div class="step-title">Add a job from any website</div>
+      <div class="step-desc">For a company career page or a small job board: open the job in the JobPilot browser and click the button, or paste the job here. The AI reads the title, company and description.</div>
+    </div>
+    """, unsafe_allow_html=True)
+    langs = db.get_enabled_languages()
+    lang = kept(st.selectbox, "CV language for these jobs", "addjob_lang", options=langs,
+                format_func=lambda code: languages.get(code).native, valid=langs)
+    if st.button("➕ Add the job from my open tab(s)", width="stretch", disabled=running, key="add_open_tabs",
+                 help="Shows the open tabs that are not LinkedIn, Indeed, StepStone, Kariyer.net or InfoJobs pages "
+                      "(and not mail, bank or account pages). You pick the tabs; only those are read. "
+                      "Needs the JobPilot browser (Part 1)."):
+        st.session_state.pop("scrape_log", None)
+        with st.spinner("Looking at the open tabs ..."):
+            st.session_state["tab_offer"] = common.list_candidate_tabs()
+    _tab_offer(running, lang)
+    _paste_job(running, lang)
+
+
 def render() -> None:
     heading("3 Scrape")
+    show_flash("scrape")
     intro("Open the browser with your searches, log in if asked, then let JobPilot read the jobs on the open tabs.")
 
     st.markdown("""
@@ -89,7 +226,7 @@ def render() -> None:
     <div class="step-box" style="margin-top:14px">
       <div class="step-num">Part 2</div>
       <div class="step-title">Scrape Open Tabs</div>
-      <div class="step-desc">JobPilot lists the jobs of each LinkedIn search first, ranks them without AI, and reads the full description of the best ones only.</div>
+      <div class="step-desc">JobPilot lists the jobs of each LinkedIn, Indeed, Kariyer.net and InfoJobs search first, ranks them without AI, and reads the full description of the best ones only.</div>
     </div>
     """, unsafe_allow_html=True)
 
@@ -141,3 +278,5 @@ def render() -> None:
         else:
             st.caption("Some listed jobs are waiting to be read. Open their searches in the browser "
                        "(Open Browser) to read them.")
+
+    _add_any_job(running)

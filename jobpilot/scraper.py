@@ -4,7 +4,7 @@ scraper.py — Edge-based job scraper using remote debugging (CDP).
 Flow:
   1. UI clicks "Open Browser" → python scraper.py --open
      - Launches Edge with remote debugging on port 9222
-     - Opens LinkedIn Jobs and Stepstone in tabs
+     - Opens your saved search URLs (LinkedIn, Indeed, StepStone, Kariyer.net, InfoJobs) in tabs
      - User logs in, sets up searches, leaves tabs open
 
   2. UI clicks "Ready to Scrape" → python scraper.py
@@ -16,6 +16,9 @@ Flow:
        Viewed or saved cards only get a small rank penalty. The Stop button drops a scrape.stop
        file in HOME that is checked between jobs; scrape.lock (the PID) allows one run at a time.
        Limits are per run: at most --top (max 40) detail reads over all tabs together.
+     - Indeed, Kariyer.net and InfoJobs (jobpilot/portals/) use the same two passes through the common
+       portal interface; a captcha, "access denied" page or 403/429 stops that portal for the run.
+       StepStone is still read in one pass. Any other job page: --add-open-pages / --add-url (AI reader).
 
 Usage:
     python -m jobpilot.scraper --open          # open the browser (Step 1)
@@ -25,6 +28,8 @@ Usage:
     python -m jobpilot.scraper --ai-prerank    # rate titles with one AI call instead of keywords
     python -m jobpilot.scraper --read-listed 15  # read the next 15 best jobs that are only listed
     python -m jobpilot.scraper --diagnose      # inspect open tabs, write nothing
+    python -m jobpilot.scraper --add-open-pages --tab-url URL  # AI-read the open tab(s) you name
+    python -m jobpilot.scraper --add-url URL     # open URL in the browser and AI-read the job
 """
 
 import argparse
@@ -40,7 +45,9 @@ from playwright.sync_api import sync_playwright
 from urllib.parse import urlparse
 
 from . import linkedin as li
-from . import db, paths, prerank, stopflag
+from . import db, paths, portals, prerank, stopflag
+from .portals import base as pbase
+from .portals import stepstone as ss
 from .db import init_db, insert_job, get_active_searches, get_unopened_searches, mark_searches_opened, _connect
 
 # ---------------------------------------------------------------------------
@@ -89,13 +96,15 @@ FALLBACK_URLS = [
 def _match_search(tab_url: str, searches: list, strict: bool = False) -> dict | None:
     """Find the best matching search record for a tab URL by domain + path prefix.
 
-    strict=True only accepts the same LinkedIn search (see linkedin.search_key: page, selected job,
-    tracking and the past-week filter do not count), never a guess by host or path."""
+    strict=True only accepts the same search of the same portal (see Portal.search_key: page, selected
+    job, tracking and the past-week filter do not count), never a guess by host or path."""
     tab = urlparse(tab_url)
-    # Pass 0: same LinkedIn search (keywords, location, filters), whatever the layout or page
-    if li.is_search_tab_url(tab_url):
+    # Pass 0: same search (keywords, location, filters) on the same portal, whatever the page
+    tab_portal = portals.search_portal_for(tab_url)
+    if tab_portal:
+        key = tab_portal.search_key(tab_url)
         for s in searches:
-            if li.is_search_tab_url(s["search_url"]) and li.search_key(s["search_url"]) == li.search_key(tab_url):
+            if portals.search_portal_for(s["search_url"]) is tab_portal and tab_portal.search_key(s["search_url"]) == key:
                 return s
     if strict:
         return None
@@ -285,6 +294,7 @@ def scrape_open_tabs(opts: "ScrapeOptions | None" = None) -> tuple[int, int]:
 
         seen_searches: set[str] = set()
         linkedin_blocked = False
+        blocked_portals: set[str] = set()
 
         for page, url in tabs:
             print(f"\nTab: {url[:80]}")
@@ -325,6 +335,29 @@ def scrape_open_tabs(opts: "ScrapeOptions | None" = None) -> tuple[int, int]:
                 total_added += a
                 total_skipped += s
 
+            elif (portal := portals.search_portal_for(url)) and portal.flow == "two_pass":
+                key = f"{portal.name}:{portal.search_key(url)}"
+                if key in seen_searches:
+                    print("  Same search as another open tab — skipping the duplicate.")
+                    continue
+                seen_searches.add(key)
+                if portal.name in blocked_portals:
+                    print(f"  Skipping: {portal.label} showed a security check earlier in this run.")
+                    continue
+                try:
+                    a, s = _scrape_portal_tab(portal, page, role_profile=role_profile, language=language,
+                                              search_id=search_id, opts=opts)
+                except pbase.PortalBlocked as e:
+                    blocked_portals.add(portal.name)
+                    print(f"  Stopped: {e}")
+                    print(portal.block_message)
+                    continue
+                except ScrapeStopped as e:
+                    print(f"  {e}")
+                    break
+                total_added += a
+                total_skipped += s
+
             else:
                 print("  Not a job search tab — skipping.")
 
@@ -358,7 +391,7 @@ def _retry_once(page, fn):
     /jobs/search/ -> /jobs/search-results/), let the page settle and run it once more."""
     try:
         return fn()
-    except li.LinkedInBlocked:
+    except (li.LinkedInBlocked, pbase.PortalBlocked):
         raise
     except Exception as e:
         msg = str(e).lower()
@@ -863,9 +896,9 @@ def _scrape_stepstone_tab(page, role_profile=None, language=None, search_id=None
     try:
         _scroll_and_wait(page, times=3, pause=2)
 
-        cards = page.query_selector_all("article[data-at='job-item']")
+        cards = page.query_selector_all(ss.CARD_SELECTORS[0])
         if not cards:
-            cards = page.query_selector_all("article.res-1vkl8ot")
+            cards = page.query_selector_all(ss.CARD_SELECTORS[1])
 
         print(f"  Found {len(cards)} job cards")
 
@@ -873,26 +906,25 @@ def _scrape_stepstone_tab(page, role_profile=None, language=None, search_id=None
         jobs_to_visit = []
         for card in cards:
             try:
-                link_el = card.query_selector("a[href*='/stellenangebote--']") or card.query_selector("a")
+                link_el = card.query_selector(ss.CARD_LINK_SELECTORS[0]) or card.query_selector(ss.CARD_LINK_SELECTORS[1])
                 if not link_el:
                     skipped += 1
                     continue
 
                 href = link_el.get_attribute("href") or ""
-                job_url = href if href.startswith("http") else f"https://www.stepstone.de{href}"
-                job_url = job_url.split("?")[0]
+                job_url = ss.absolute_job_url(href)
 
                 if _already_exists(job_url):
                     skipped += 1
                     continue
 
-                title_el = card.query_selector("[data-at='job-item-title'], h2.res-nehv70")
+                title_el = card.query_selector(ss.TITLE_SELECTOR)
                 title = title_el.inner_text().strip() if title_el else "Unknown"
 
-                company_el = card.query_selector("[data-at='job-item-company-name'], span.res-1foufh")
+                company_el = card.query_selector(ss.COMPANY_SELECTOR)
                 company = company_el.inner_text().strip() if company_el else ""
 
-                location_el = card.query_selector("[data-at='job-item-location'], span.res-1btlclk")
+                location_el = card.query_selector(ss.LOCATION_SELECTOR)
                 location = location_el.inner_text().strip() if location_el else ""
 
                 jobs_to_visit.append((job_url, title, company, location))
@@ -906,10 +938,7 @@ def _scrape_stepstone_tab(page, role_profile=None, language=None, search_id=None
             try:
                 page.goto(job_url, wait_until="domcontentloaded", timeout=20_000)
                 time.sleep(1.5)
-                jd_el = page.query_selector(
-                    "[data-at='job-ad-content'], .at-section-text-description, "
-                    ".jobdescription, [class*='jobDescription']"
-                )
+                jd_el = page.query_selector(ss.DESCRIPTION_SELECTOR)
                 jd_text = jd_el.inner_text().strip() if jd_el else ""
                 insert_job(title, company, location, jd_text, job_url,
                            role_profile=role_profile, language=language, search_id=search_id)
@@ -930,8 +959,288 @@ def _scrape_stepstone_tab(page, role_profile=None, language=None, search_id=None
 
 
 # ---------------------------------------------------------------------------
+# Other portals (Indeed, Kariyer.net, InfoJobs): the same two passes through the portal interface
+# ---------------------------------------------------------------------------
+
+def _portal_goto(page, guard, portal, url: str, idle: bool = False) -> None:
+    """Navigate the tab, then look for 403/429 and captcha / access-denied pages."""
+    resp = _retry_once(page, lambda: page.goto(url, wait_until="domcontentloaded", timeout=25_000))
+    if resp is not None and resp.status in portal.block_signals.statuses:
+        raise pbase.PortalBlocked(f"HTTP {resp.status} from {urlparse(url).netloc}", portal.name)
+    _settle(page, 1.5, idle=idle)
+    guard.check()
+
+
+def _portal_read_cards(portal, page) -> list[dict]:
+    """Cards of the loaded result page. They render late, so wait (up to about 12 s) until some are
+    there and their number stops growing."""
+    cards: list[dict] = []
+    stable = 0
+    for _ in range(24):
+        current = portal.list_cards(page)
+        filled = bool(current) and all(c["title"] for c in current)
+        stable = stable + 1 if filled and len(current) == len(cards) else 0
+        cards = current
+        if filled and stable >= 2:
+            break
+        time.sleep(0.5)
+    return [c for c in cards if c["title"]]
+
+
+def _portal_list_pass(portal, page, guard, search_url, role_profile, language, search_id, opts):
+    """Read the cards of up to MAX_RESULT_PAGES result pages (no clicks), store each new one as a
+    'listed' job and pre-rank the new ones. Returns (new cards, number already known, result page
+    index by job id, rank by job id, cards seen, index of the page the tab ended on or None when it
+    is not on a result page)."""
+    new_cards: list[dict] = []
+    page_of: dict[str, int] = {}
+    last_n = 0
+    seen: set[str] = set()
+    known = 0
+    ranks: dict[str, float] = {}
+    finished = False
+    try:
+        for n in range(pbase.MAX_RESULT_PAGES):
+            _check_stop()
+            print(f"Listing page {n + 1}/{pbase.MAX_RESULT_PAGES}", flush=True)
+            if n:
+                time.sleep(portal.pause())
+                _check_stop()                                 # Stop pressed during the pause
+                try:
+                    _portal_goto(page, guard, portal, portal.next_page_url(search_url, n))
+                except pbase.PortalBlocked as exc:
+                    # Only the plain sign-in wall is soft: never a 403/429 or a captcha / bot check.
+                    if guard.hit or not portal.is_sign_in_wall(page.url) or "login" not in str(exc):
+                        raise
+                    # A soft wall, not a bot check: the site wants an account for more than one page.
+                    # Keep what was listed and read it; the user can sign in in their own browser.
+                    print(f"  {portal.label} asks you to sign in to see more than one page of results. "
+                          "Sign in in your browser to list more. Continuing with the jobs listed so far.", flush=True)
+                    last_n = None                             # the tab is on the sign-in page now
+                    break
+            last_n = n
+            cards = _retry_once(page, lambda: _portal_read_cards(portal, page))
+            guard.check()
+            fresh = 0
+            for c in cards:
+                if c["job_id"] in seen:
+                    continue
+                seen.add(c["job_id"])
+                if db.insert_listed_job(c["title"], c["company"], c["location"], c["view_url"],
+                                        role_profile=role_profile, language=language, search_id=search_id,
+                                        posted_days=c["posted_days"], card_flags=c["flags"]):
+                    new_cards.append(c)
+                    page_of[c["job_id"]] = n
+                    fresh += 1
+                else:
+                    known += 1
+            print(f"  Page {n + 1}: {len(cards)} cards, {fresh} new", flush=True)
+            if not cards:
+                break
+        finished = True
+    finally:
+        # Stop, block or error: the rows already stored are still counted and ranked.
+        STATS["listed"] += len(new_cards)
+        if new_cards:
+            profiles = db.get_role_profiles()
+            ai = prerank.ai_title_scores(new_cards, profiles) if opts.ai_prerank and finished else None
+            ranks = prerank.rank_cards(new_cards, profiles, ai)
+            by_id = {c["job_id"]: c["view_url"] for c in new_cards}
+            for job_id, rank in ranks.items():
+                db.set_prerank(by_id[job_id], rank)
+    return new_cards, known, page_of, ranks, len(seen), last_n
+
+
+PANE_WAIT_SECONDS = 8            # how long a clicked card may take to show its job in the side pane
+
+
+def _portal_click_card(portal, page, job_id: str) -> dict | None:
+    """Click the card of job_id (side pane portals) and read the pane; None if it does not show the job."""
+    card = page.locator(portal.card_selector(job_id)).first
+    card.scroll_into_view_if_needed(timeout=5_000)
+    card.click(timeout=5_000)
+    deadline = time.time() + PANE_WAIT_SECONDS
+    while time.time() < deadline:
+        time.sleep(0.6)
+        if not portal.is_search_page(page.url):               # the click left the results: give up on it
+            return None
+        data = portal.read_detail(page)
+        if data and data["job_id"] == job_id and data["description"]:
+            return data
+    return None
+
+
+def _portal_read_page(portal, page) -> dict | None:
+    """read_detail, retried for up to 8 s until the description has rendered."""
+    data = portal.read_detail(page)
+    for _ in range(16):
+        if data and data["description"]:
+            break
+        time.sleep(0.5)
+        data = portal.read_detail(page)
+    return data
+
+
+def _portal_read_details(portal, page, guard, search_url, jobs, page_of=None, here=None) -> int:
+    """Fill in the description of listed jobs, best first. jobs: [(job_id, source_url)] in rank order.
+
+    Side pane portals: a card is clicked in place on its result page (page_of: which page each is on,
+    from the list pass); jobs that cannot be clicked, and portals without a side pane, get their own
+    page opened. here: index of the result page the tab shows now. Pauses 2-5 s between jobs, stops
+    after 3 failures in a row. Returns how many were read."""
+    total, attempted, read, failures = len(jobs), 0, 0, 0
+    tried: set[str] = set()
+    fallback: list[tuple[str, str]] = []
+    left_search = False
+    pending = list(jobs)
+    if portal.side_pane and page_of:
+        by_page = sorted({page_of[j] for j, _ in jobs if j in page_of})
+        for n in sorted(by_page, key=lambda n: (n != here, n)):   # the page that is open first: no extra load
+            if failures >= pbase.MAX_FAILURES_IN_ROW:
+                break
+            todo = [(j, u) for j, u in pending if page_of.get(j) == n]
+            if not todo:
+                continue
+            pending = [(j, u) for j, u in pending if page_of.get(j) != n]
+            if here != n:
+                _check_stop()
+                time.sleep(portal.pause())
+                _check_stop()
+                _portal_goto(page, guard, portal, portal.next_page_url(search_url, n))
+                left_search = True
+            here = n
+            _retry_once(page, lambda: _portal_read_cards(portal, page))
+            for k, (jid, url) in enumerate(todo):
+                _check_stop()
+                if STATS["attempts"] >= li.MAX_NEW_JOBS:
+                    print(f"  Reached the limit of {li.MAX_NEW_JOBS} detail reads per run.")
+                    return read
+                attempted += 1
+                STATS["attempts"] += 1
+                tried.add(jid)
+                print(f"Reading {attempted}/{total}", flush=True)
+                data = None
+                try:
+                    data = _portal_click_card(portal, page, jid)
+                except pbase.PortalBlocked:
+                    raise
+                except Exception as e:
+                    print(f"  Warning: card {jid} - {str(e).splitlines()[0]}")
+                if data and db.complete_listed_job(url, data["description"]):
+                    read += 1
+                    STATS["read"] += 1
+                    failures = 0
+                    print(f"  + {data['title'] or jid} @ {data['company']}", flush=True)
+                else:
+                    failures += 1
+                    fallback.append((jid, url))
+                guard.check()                                 # after every card: URL, title and top text (DOM only)
+                time.sleep(portal.pause())
+                if failures >= pbase.MAX_FAILURES_IN_ROW:
+                    break
+                if not portal.is_search_page(page.url):       # a click left the results page
+                    here = None
+                    left_search = True
+                    fallback += todo[k + 1:]                  # the rest is read through its own pages
+                    break
+
+    if failures >= pbase.MAX_FAILURES_IN_ROW:                 # the pane does not work: stop this tab
+        fallback, pending = [], []
+    fallback += pending                                       # never clicked, or could not be
+    for jid, url in fallback:
+        if failures >= pbase.MAX_FAILURES_IN_ROW:
+            break
+        _check_stop()
+        if jid not in tried:                                  # never clicked: this is its first attempt
+            if STATS["attempts"] >= li.MAX_NEW_JOBS:
+                break
+            attempted += 1
+            STATS["attempts"] += 1
+            print(f"Reading {attempted}/{total}", flush=True)
+        left_search = True
+        data = None
+        try:
+            _portal_goto(page, guard, portal, url)
+            data = _portal_read_page(portal, page)
+        except pbase.PortalBlocked:
+            raise
+        except Exception as e:
+            print(f"  Warning: {jid} - {str(e).splitlines()[0]}")
+        if data and data["description"] and db.complete_listed_job(url, data["description"]):
+            read += 1
+            STATS["read"] += 1
+            failures = 0
+            print(f"  + {data['title'] or jid} @ {data['company']}", flush=True)
+        else:
+            failures += 1
+        time.sleep(portal.pause())
+    if failures >= pbase.MAX_FAILURES_IN_ROW:
+        print(f"  Stopping this tab: {pbase.MAX_FAILURES_IN_ROW} jobs in a row could not be read.")
+
+    if left_search:
+        try:
+            page.goto(search_url, wait_until="domcontentloaded", timeout=15_000)
+        except Exception:
+            pass
+    return read
+
+
+def _scrape_portal_tab(portal, page, role_profile=None, language=None, search_id=None, opts=None) -> tuple[int, int]:
+    """Scrape a results tab of Indeed, Kariyer.net or InfoJobs: list pass, free pre-rank, then the
+    descriptions of the best opts.top_n jobs. Raises pbase.PortalBlocked on a captcha / access denied."""
+    print(f"[{portal.label}] Scraping...")
+    opts = opts or ScrapeOptions()
+    added = known = seen = 0
+    guard = portal.new_guard(page)
+    try:
+        _settle(page, idle=False)
+        guard.check()
+        search_url = page.url
+        new_cards, known, page_of, ranks, seen, last_n = _portal_list_pass(
+            portal, page, guard, search_url, role_profile, language, search_id, opts)
+        budget = _reads_left(opts)
+        if new_cards and budget:
+            best = sorted(new_cards, key=lambda c: -ranks[c["job_id"]])[:budget]
+            print(f"  Reading the descriptions of the top {len(best)} of {len(new_cards)} new jobs.", flush=True)
+            added = _portal_read_details(portal, page, guard, search_url,
+                                         [(c["job_id"], c["view_url"]) for c in best], page_of, here=last_n)
+        elif last_n is None:                                  # stopped at a sign-in wall: put the tab back
+            try:
+                page.goto(search_url, wait_until="domcontentloaded", timeout=15_000)
+            except Exception:
+                pass
+    except (pbase.PortalBlocked, ScrapeStopped):
+        print(f"  {added} added, {known} skipped")
+        raise
+    except Exception as e:
+        print(f"  Error: {e}")
+    finally:
+        guard.close()
+
+    print(f"  {added} added, {known} skipped")
+    if added == 0 and not opts.top_n == 0:
+        if known > 0 and seen == known:
+            print(f"  0 new jobs: all {known} job(s) on this tab are already in the database. "
+                  "Next step: change the search or filters, or scrape a different tab.")
+        elif seen == 0:
+            print(f"  0 new jobs: no job cards were found on this tab. Next step: make sure the tab shows "
+                  f"a {portal.label} job search with results, then scrape again. Run Diagnose if it keeps happening.")
+        else:
+            print(f"  0 new jobs: {seen} job(s) were found but none could be read. {portal.label} may have "
+                  "changed its page. Next step: run Diagnose and report the output.")
+    return added, known
+
+
+# ---------------------------------------------------------------------------
 # Read more of the listed jobs
 # ---------------------------------------------------------------------------
+
+def _listable_portal(url: str):
+    """The portal when the URL is a results page whose jobs can be listed and read later
+    (LinkedIn, Indeed, Kariyer.net, InfoJobs), else None. StepStone is read in one pass."""
+    portal = portals.search_portal_for(url)
+    return portal if portal and portal.flow != "legacy" else None
+
 
 def open_search_ids() -> set[int]:
     """Ids of the active searches that are open in the browser right now (for the Scrape page).
@@ -945,7 +1254,7 @@ def open_search_ids() -> set[int]:
             browser = pw.chromium.connect_over_cdp(CDP_URL)
             for ctx in browser.contexts:
                 for page in ctx.pages:
-                    if page.is_closed() or not li.is_search_tab_url(page.url):
+                    if page.is_closed() or not _listable_portal(page.url):
                         continue
                     search = _match_search(page.url, active, strict=True)
                     if search:
@@ -985,7 +1294,7 @@ def read_listed_jobs(n: int) -> int:
         tabs: dict[int, object] = {}
         for ctx in browser.contexts:
             for page in ctx.pages:
-                if page.is_closed() or not li.is_search_tab_url(page.url):
+                if page.is_closed() or not _listable_portal(page.url):
                     continue
                 search = _match_search(page.url, active, strict=True)
                 if search and search["id"] not in tabs:
@@ -1002,15 +1311,22 @@ def read_listed_jobs(n: int) -> int:
         for sid, jobs in by_search.items():
             page = tabs[sid]
             print(f"\nTab: {page.url[:80]}")
-            guard = li.BlockGuard(page)
+            portal = portals.for_url(page.url)
+            is_li = portal is None or portal.name == "linkedin"
+            guard = li.BlockGuard(page) if is_li else portal.new_guard(page)
             try:
                 _settle(page, idle=False)
                 guard.check()
-                total += _read_details(page, guard, page.url,
-                                       [(li.job_id_from_url(j["source_url"]), j["source_url"]) for j in jobs])
-            except li.LinkedInBlocked as e:
+                if is_li:
+                    total += _read_details(page, guard, page.url,
+                                           [(li.job_id_from_url(j["source_url"]), j["source_url"]) for j in jobs])
+                else:
+                    total += _portal_read_details(portal, page, guard, page.url,
+                                                  [(portal.job_id_from_url(j["source_url"]), j["source_url"])
+                                                   for j in jobs])
+            except (li.LinkedInBlocked, pbase.PortalBlocked) as e:
                 print(f"  Stopped: {e}")
-                print(li.BLOCK_MESSAGE)
+                print(li.BLOCK_MESSAGE if is_li else portal.block_message)
                 break
             except ScrapeStopped as e:
                 print(f"  {e}")
@@ -1023,6 +1339,185 @@ def read_listed_jobs(n: int) -> int:
 # ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
+# Any job page: read by the AI (portals/generic.py)
+# ---------------------------------------------------------------------------
+
+def _print_add_result(counts: dict) -> None:
+    """The line the Scrape page reads after an 'add the job' run."""
+    print(f"AddResult: added={counts['added']} known={counts['known']} not_a_job={counts['not_a_job']} "
+          f"failed={counts['failed']} tabs={counts['tabs']}")
+
+
+def list_candidate_tabs() -> list[dict]:
+    """The open tabs that may be offered for 'Add the job from my open tab(s)': [{url, title, host}].
+    Reads titles and URLs only; nothing is sent anywhere. [] when the browser is not running."""
+    from .portals import generic
+    if not _is_edge_running():
+        return []
+    try:
+        with sync_playwright() as pw:
+            browser = pw.chromium.connect_over_cdp(CDP_URL)
+            return generic.candidate_tabs([p for ctx in browser.contexts for p in ctx.pages])
+    except Exception:
+        return []
+
+
+def add_selected_tabs(urls: list[str], language: str | None = None) -> dict:
+    """AI-read ONLY the open tabs whose URL is in `urls` (the user ticked them, at most 5) and store their
+    jobs as 'new'. Without explicit URLs nothing is read."""
+    from .portals import generic
+    counts = {"added": 0, "known": 0, "not_a_job": 0, "failed": 0, "tabs": 0}
+    if not urls:
+        print("No tab was selected, so nothing was read. Use the Scrape page to pick tabs, "
+              "or pass --tab-url for each tab.")
+        return counts
+    if not _is_edge_running():
+        print("Edge is not running with remote debugging.")
+        print("Click 'Open Browser' first, then open the job page in that browser.")
+        return counts
+    with sync_playwright() as pw:
+        browser = pw.chromium.connect_over_cdp(CDP_URL)
+        pages = [p for ctx in browser.contexts for p in ctx.pages]
+        counts = generic.add_selected_pages(pages, urls, language, check_stop=_check_stop)
+    return counts
+
+
+def _add_portal_job(portal, page, url: str, language: str | None) -> tuple[str, bool]:
+    """A link of a portal the scraper knows (LinkedIn, Indeed, ...): read it with that portal's own reader
+    and block detection, no AI, and store it under the portal's job URL so it is the same row as the scraped
+    one. Counts as one detail read of the run. Returns (status, keep_tab_open)."""
+    from .portals import generic
+    if portal.is_search_page(url):
+        print(f"  That is a search page of {portal.label}. Add it in 2 Searches; Ready to Scrape reads it.")
+        return "failed", False
+    if portal.flow == "legacy":
+        print(f"  {portal.label} jobs are read from a results page (Ready to Scrape); a single link cannot be read here.")
+        return "failed", False
+    source = generic.canonical_url(url)
+    status = db.job_status_by_url(source)
+    if status not in (None, db.LISTED):
+        print("  Already in your list.")
+        return "known", False
+    if STATS["attempts"] >= li.MAX_NEW_JOBS:
+        print(f"  Reached the limit of {li.MAX_NEW_JOBS} detail reads per run.")
+        return "failed", False
+    is_li = portal.name == "linkedin"
+    guard = li.BlockGuard(page) if is_li else portal.new_guard(page)
+    STATS["attempts"] += 1
+    try:
+        if is_li:
+            _goto_checked(page, guard, source, idle=False)
+            data = _read_view_page_waiting(page)
+        else:
+            _portal_goto(page, guard, portal, source)
+            data = _portal_read_page(portal, page)
+        guard.check()
+    except (li.LinkedInBlocked, pbase.PortalBlocked) as e:
+        print(f"  Stopped: {e}")
+        print(li.BLOCK_MESSAGE if is_li else portal.block_message)
+        return "failed", True
+    finally:
+        guard.close()
+    title = (data or {}).get("title") or ""
+    if not data or not data["description"] or not (title or status):
+        print(f"  Could not read the job on that page. {portal.label} may have changed its page.")
+        return "failed", False
+    if status == db.LISTED:
+        db.complete_listed_job(source, data["description"])
+    else:
+        db.insert_job(title, data["company"], data["location"], data["description"], source, language=language)
+    STATS["read"] += 1
+    print(f"  + {title or source} @ {data['company']}", flush=True)
+    return "added", False
+
+
+def add_url_page(url: str, language: str | None = None) -> dict:
+    """Open a URL in the running browser (a new tab) and store the job on it as 'new'. A link of a known
+    portal goes through that portal's reader and block checks; any other page is read by the AI.
+    The tab is closed when the job was read; on a captcha or login page it stays open for the user."""
+    from .portals import generic
+    counts = {"added": 0, "known": 0, "not_a_job": 0, "failed": 0, "tabs": 1}
+    if not url.lower().startswith(("http://", "https://")):
+        print("The link must start with http:// or https://")
+        counts["failed"] = 1
+        return counts
+    if generic.is_private_host(urlparse(url).hostname or ""):
+        print("That address looks like a private page (mail, bank, account or intranet) and is not read.")
+        counts["failed"] = 1
+        return counts
+    if not _is_edge_running():
+        print("Edge is not running with remote debugging.")
+        print("Click 'Open Browser' first, or paste the text of the job instead of the link.")
+        counts["failed"] = 1
+        return counts
+    portal = portals.for_url(url)
+    with sync_playwright() as pw:
+        browser = pw.chromium.connect_over_cdp(CDP_URL)
+        ctx = browser.contexts[0] if browser.contexts else browser.new_context()
+        page = ctx.new_page()
+        keep_open = False
+        try:
+            print(f"Opening {url[:80]}", flush=True)
+            if portal is not None:
+                status, keep_open = _add_portal_job(portal, page, url, language)
+                counts[status] += 1
+                return counts
+            resp = page.goto(url, wait_until="domcontentloaded", timeout=25_000)
+            _settle(page, 2.0)
+            try:
+                snippet = page.evaluate(pbase.JS_TEXT_SNIPPET)
+            except Exception:
+                snippet = ""
+            reason = pbase.BlockSignals().detect(page.url, page.title(), snippet)
+            if reason or (resp is not None and resp.status in (403, 429)):
+                keep_open = True
+                print(f"  The site is showing a security check or login ({reason or 'HTTP ' + str(resp.status)}). "
+                      "Solve it in the open tab yourself, then use 'Add the job from my open tab(s)'.")
+                counts["failed"] = 1
+            elif generic.is_private_host(urlparse(page.url).hostname or ""):
+                print("  The link led to a private page (sign-in, mail or similar); it is not read.")
+                counts["failed"] = 1
+            else:
+                info = generic.read_page(page)
+                status, job = generic.add_from_text(url, info["text"], info["title"], language)
+                counts[status if status in counts else "failed"] += 1
+                print({"added": lambda: f"  + {job['title']} @ {job['company']}",
+                       "known": lambda: "  Already in your list.",
+                       "not_a_job": lambda: "  Not a single job posting - skipped.",
+                       "empty": lambda: "  The page has no text."}[status](), flush=True)
+        except Exception as exc:
+            keep_open = True
+            counts["failed"] += 1
+            print(f"  Could not read the page: {str(exc).splitlines()[0][:200]}")
+        finally:
+            if not keep_open:
+                try:
+                    page.close()
+                except Exception:
+                    pass
+    return counts
+
+
+def _diagnose_portal(portal, page, url: str, title: str) -> None:
+    """What the scraper sees on a tab of Indeed, Kariyer.net or InfoJobs (writes nothing)."""
+    print(f"          -> {portal.label} page detected; results page: {'yes' if portal.is_search_page(url) else 'no'}")
+    try:
+        snippet = page.evaluate(pbase.JS_TEXT_SNIPPET)
+    except Exception:
+        snippet = ""
+    print(f"          -> Block signal: {portal.block_signals.detect(url, title, snippet) or 'none'}")
+    if portal.is_search_page(url):
+        try:
+            cards = portal.list_cards(page)
+        except Exception as e:
+            print(f"          -> Reading the cards failed: {str(e).splitlines()[0]}")
+            return
+        print(f"          -> Cards found: {len(cards)}" + (f" (first: {cards[0]['title'][:50]})" if cards else ""))
+        if not cards:
+            print("          -> NO JOB CARDS FOUND: scroll the list once by hand, or the page layout changed.")
+
 
 def diagnose():
     """Print what tabs are open and whether the scraper can see job cards — no data written."""
@@ -1126,8 +1621,13 @@ def diagnose():
                         print(f"             {k}: {v}")
             elif is_ss:
                 print("          -> Stepstone job page detected")
+            elif (portal := portals.for_url(url)):
+                _diagnose_portal(portal, page, url, title)
             else:
                 print("          -> Not a recognised job search page (will be skipped)")
+                from .portals import generic
+                if generic.is_candidate_url(url):
+                    print("          -> 'Add the job from my open tab(s)' on the Scrape page can read it with the AI")
 
 
 def main():
@@ -1143,6 +1643,12 @@ def main():
                         help="Rate the listed titles with ONE AI call instead of the keyword match")
     parser.add_argument("--read-listed", type=int, metavar="N",
                         help="Read the descriptions of the next N best listed jobs that are still unread")
+    parser.add_argument("--add-open-pages", action="store_true",
+                        help="AI-read the open tabs named by --tab-url (never all tabs)")
+    parser.add_argument("--tab-url", action="append", default=[], metavar="URL",
+                        help="URL of an open tab to read with --add-open-pages (repeat, at most 5)")
+    parser.add_argument("--add-url", metavar="URL", help="Open URL in the browser and AI-read the job on it")
+    parser.add_argument("--lang", help="CV language code for the jobs added by --add-open-pages / --add-url")
     args = parser.parse_args()
 
     init_db()
@@ -1160,6 +1666,10 @@ def main():
               "Wait for it to finish, or press Stop on the Scrape page.")
         sys.exit(1)
     try:
+        if args.add_open_pages or args.add_url:
+            counts = add_url_page(args.add_url, args.lang) if args.add_url else add_selected_tabs(args.tab_url, args.lang)
+            _print_add_result(counts)
+            return
         if args.read_listed is not None:
             read_listed_jobs(args.read_listed)
             list_only = False

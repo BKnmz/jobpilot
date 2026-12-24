@@ -1,7 +1,7 @@
 """Searches tab: the job-board search URLs to open and scrape."""
 import streamlit as st
 
-from ... import db, languages, linkedin
+from ... import db, languages, portals
 from ..common import flash, forget, heading, intro, kept, profile_labels, show_flash
 
 
@@ -29,9 +29,24 @@ def _delete_prompt(search: dict, count: int) -> None:
         st.rerun()
 
 
+def _how_to_copy(portal) -> None:
+    """A short hint how to get a search URL, with example URLs of the chosen portal per country."""
+    st.caption(f"Open {portal.label}, search for your jobs and set the filters, then copy the whole address "
+               "from the address bar of your browser and paste it below.")
+    if portal.examples:
+        with st.expander(f"Example {portal.label} search URLs"):
+            for country, example in portal.examples:
+                st.caption(country)
+                st.code(example, language=None)
+            if portal.name == "kariyer":
+                st.caption("Kariyer.net often asks to prove you are human. If it does, JobPilot stops and you solve "
+                           "it in your own browser.")
+
+
 def render() -> None:
     heading("2 Searches")
-    intro("Paste the link of a job search you made on LinkedIn or Stepstone, and pick the role profile it is for.")
+    intro("Paste the link of a job search you made on LinkedIn, Indeed, StepStone, Kariyer.net or InfoJobs, "
+          "and pick the role profile it is for.")
     show_flash("searches")
     labels = profile_labels()
 
@@ -41,16 +56,17 @@ def render() -> None:
         for s in searches:
             cols = st.columns([2, 1.2, 2, 0.8, 3, 1.5, 1, 1, 0.8])
             cols[0].markdown(f"**{s['label']}**")
-            cols[1].caption((s["platform"] or "").capitalize())
+            known = portals.BY_NAME.get(s["platform"])
+            cols[1].caption(known.label if known else (s["platform"] or "").capitalize())
             cols[2].caption(labels.get(s["role_profile"], "—"))
             cols[3].caption(s["language"].upper() if s["language"] else "—")
             url = s["search_url"] or ""
             cols[4].caption(url[:50] + ("…" if len(url) > 50 else ""))
-            if s["platform"] == "linkedin":
+            if known and known.has_past_week:
                 week_key = f"week_{s['id']}"
-                week = cols[4].toggle(WEEK_LABEL, value=linkedin.is_past_week(url), key=week_key)
-                if week != linkedin.is_past_week(url):
-                    if db.update_search_url(s["id"], linkedin.with_past_week(url, week)):
+                week = cols[4].toggle(WEEK_LABEL, value=known.is_past_week(url), key=week_key)
+                if week != known.is_past_week(url):
+                    if db.update_search_url(s["id"], known.with_past_week(url, week)):
                         flash(f"{s['label']}: past-week filter {'on' if week else 'off'}. "
                               "Click Open Browser to open it with the new filter.", "searches")
                     else:
@@ -88,16 +104,17 @@ def render() -> None:
     with st.container(border=True):
         col_a, col_b, col_c, col_d = st.columns([2, 2, 1.5, 1])
         label_in = kept(col_a.text_input, "Label", field["label"], placeholder="e.g. LinkedIn Analyst Germany")
-        platform_in = kept(col_b.selectbox, "Platform", field["platform"], options=["linkedin", "stepstone"],
-                           valid=["linkedin", "stepstone"])
+        platform_in = kept(col_b.selectbox, "Platform", field["platform"], options=list(portals.BY_NAME),
+                           format_func=lambda name: portals.BY_NAME[name].label, valid=list(portals.BY_NAME))
         role_in = kept(col_c.selectbox, "Role profile", field["role"], options=list(labels),
                        format_func=lambda pid: labels[pid], valid=list(labels))
         lang_in = kept(col_d.selectbox, "CV language", field["lang"], options=db.get_enabled_languages(),
                        format_func=lambda c: languages.get(c).native, valid=db.get_enabled_languages())
         url_in = kept(st.text_input, "Search URL", field["url"],
                       placeholder="Paste the full search URL from your browser")
-        week_in = (kept(st.toggle, WEEK_LABEL, field["week"], value=False)
-                   if platform_in == "linkedin" else False)
+        chosen = portals.BY_NAME[platform_in]
+        _how_to_copy(chosen)
+        week_in = (kept(st.toggle, WEEK_LABEL, field["week"], value=False) if chosen.has_past_week else False)
         if st.button("Add Search", key=f"add_search_btn_{n}", width="stretch"):
             if not url_in.strip():
                 st.error("URL cannot be empty.")
@@ -107,11 +124,15 @@ def render() -> None:
                 st.error("Label cannot be empty.")
             else:
                 url = url_in.strip()
-                if week_in and linkedin.is_search_tab_url(url):
-                    url = linkedin.with_past_week(url, True)
-                db.insert_search(platform=platform_in, role_profile=role_in,
+                detected = portals.for_url(url)            # the link says which portal it is
+                platform = detected.name if detected else platform_in
+                if week_in and detected is chosen and chosen.is_search_page(url):
+                    url = chosen.with_past_week(url, True)
+                db.insert_search(platform=platform, role_profile=role_in,
                                  search_url=url, label=label_in.strip(), language=lang_in)
-                flash(f"Added: {label_in.strip()}", "searches")
+                flash(f"Added: {label_in.strip()}"
+                      + (f" (platform set to {detected.label} from the link)" if detected and detected.name != platform_in else ""),
+                      "searches")
                 forget(*field.values())
                 st.session_state["add_search_n"] = n + 1
                 st.rerun()

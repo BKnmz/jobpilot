@@ -167,7 +167,7 @@ def test_searches_add_validate_toggle_delete(app, page):
     tab(page, "2 Searches")
     assert "No searches configured yet" in text_of(page)
 
-    _add_search(page, "Demo Planner Hamburg", "https://example.com/search?q=planner", platform="stepstone")
+    _add_search(page, "Demo Planner Hamburg", "https://example.com/search?q=planner", platform="StepStone")
     wait_text(page, "Demo Planner Hamburg")
     row = app.query("SELECT * FROM searches")[0]
     assert row["platform"] == "stepstone" and row["active"] == 1 and row["language"] == "en"
