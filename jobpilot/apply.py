@@ -9,13 +9,13 @@ Flow:
     2. Detect platform from source_url (LinkedIn / Stepstone / unknown)
     3. Open headed browser, navigate to job URL
     4. Auto-fill standard fields (name, email, phone, upload CV)
-    5. STOP before submit — wait for user confirmation
-    6. After Enter: click submit, update DB status to 'applied'
+    5. STOP: you review the form and click Submit yourself in the browser
+    6. "Did you submit it yourself?" — only 'y' sets the status to 'applied'
 
 Rules:
     - Headed mode only — never headless
     - No AI calls
-    - Always stops before final submit
+    - Never clicks Submit, and never marks a job as applied without your 'y'
     - If cv_path is missing: exit with instructions
 """
 
@@ -169,24 +169,14 @@ def _last_name(full_name: str) -> str:
     return " ".join(parts[1:]) if len(parts) > 1 else ""
 
 
-def _find_submit_button(page):
-    """Return the submit button locator without clicking it."""
-    candidates = [
-        "button[type='submit']:has-text('Submit')",
-        "button[type='submit']:has-text('Absenden')",
-        "button[type='submit']:has-text('Send')",
-        "button:has-text('Submit application')",
-        "button:has-text('Bewerbung absenden')",
-        "button[type='submit']",
-    ]
-    for sel in candidates:
-        loc = page.locator(sel).first
-        try:
-            if loc.count() and loc.is_visible(timeout=2_000):
-                return loc
-        except Exception:
-            continue
-    return None
+def _confirm_applied(job: dict) -> bool:
+    """Ask whether the user submitted the application; only 'y' marks the job as applied."""
+    if input("Did you submit it yourself? (y/n): ").strip().lower() != "y":
+        print("Not marked as applied.")
+        return False
+    set_status(job["id"], "applied")
+    print(f"Marked as applied: {job['title']} @ {job['company']}")
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -245,10 +235,7 @@ def main():
             input("Press Enter when done (or Ctrl+C to cancel)...")
             browser.close()
 
-        mark = input("Mark this job as applied? (y/n): ").strip().lower()
-        if mark == "y":
-            set_status(args.job_id, "applied")
-            print(f"Marked as applied: {job['title']} @ {job['company']}")
+        _confirm_applied(job)
         sys.exit(0)
 
     # LinkedIn or Stepstone — use Edge scraper profile (already logged in)
@@ -283,49 +270,21 @@ def main():
         if not filled:
             print("\nCould not auto-fill the form. Complete it manually in the browser.")
 
-        # Locate submit button
-        submit_btn = _find_submit_button(page)
-        if submit_btn:
-            print(f"\nSubmit button located: '{submit_btn.inner_text().strip()}'")
-        else:
-            print("\nCould not locate submit button automatically — find it manually.")
-
         # ----------------------------------------------------------------
-        # HARD STOP — human reviews before anything is submitted
+        # HARD STOP — the user reviews the form and submits it in the browser
         # ----------------------------------------------------------------
         print("\n" + "=" * 60)
-        print("  REVIEW THE BROWSER WINDOW BEFORE PROCEEDING")
+        print("  REVIEW THE BROWSER WINDOW")
         print("  Check all fields, attachments, and answers.")
+        print("  JobPilot does not submit. Click Submit yourself in the browser.")
         print("=" * 60)
-        print("\nPress Enter to SUBMIT  |  Ctrl+C to CANCEL\n")
 
         try:
-            input()
+            input("\nPress Enter when you are done  |  Ctrl+C to cancel\n")
+            _confirm_applied(job)
         except KeyboardInterrupt:
-            print("\nCancelled. Nothing was submitted.")
-            context.close()
-            sys.exit(0)
-
-        # Submit
-        if submit_btn:
-            try:
-                submit_btn.click()
-                time.sleep(3)
-                print("Submitted.")
-            except Exception as e:
-                print(f"Could not click submit automatically: {e}")
-                print("Please click the submit button manually, then close the browser.")
-                input("Press Enter when done...")
-        else:
-            print("Click submit manually, then press Enter here.")
-            input()
-
+            print("\nCancelled. The job was not marked as applied.")
         context.close()
-
-    # Update DB
-    set_status(args.job_id, "applied")
-    print(f"\nApplied to: {job['title']} @ {job['company']}")
-    print("Status updated to 'applied' in jobs.db")
 
 
 if __name__ == "__main__":

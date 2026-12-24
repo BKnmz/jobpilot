@@ -59,3 +59,7 @@ tests/e2e/artifacts/
 
 # Database backups
 jobs*.db
+
+# Local working notes (may describe private code) and editor workspaces
+temp/
+*.code-workspace
