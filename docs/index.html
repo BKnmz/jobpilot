@@ -267,7 +267,7 @@
       ⚡ Quick Install
     </a>
   </div>
-  <p style="font-size:.9rem; color:#94a3b8; margin:20px auto 0;">If Windows SmartScreen warns you (the installer is not code-signed yet), click <strong style="color:white">More info</strong>, then <strong style="color:white">Run anyway</strong>.<br/>Your files stay on your PC in <strong style="color:white">Documents\JobPilot</strong>.</p>
+  <p style="font-size:.9rem; color:#94a3b8; margin:20px auto 0;">Windows shows a warning because the installer is not signed. Click <strong style="color:white">More info</strong>, then <strong style="color:white">Run anyway</strong>.<br/>Your files stay on your PC in <strong style="color:white">Documents\JobPilot</strong>.</p>
 </section>
 
 <!-- STATS STRIP -->
@@ -467,13 +467,14 @@
       <div>
         <h3>Option A: installer</h3>
         <p>Download the Windows installer from the latest release, run it, then open <strong style="color:white">JobPilot</strong> from your Start menu or desktop. No Python needed.</p>
+        <p><strong style="color:white">Windows will warn you.</strong> A signature costs money every year, and JobPilot is free, so the installer has none. Download it only from this page or from GitHub. Then click <strong style="color:white">More info</strong> and <strong style="color:white">Run anyway</strong>. If there is no such button, Smart App Control blocks unsigned apps on your PC, and JobPilot may not run there.</p>
         <a href="https://github.com/BKnmz/jobpilot/releases/latest" class="btn-primary" style="margin-top: 8px; display: inline-flex;">
           ⬇ Download installer
         </a>
       </div>
       <div>
         <h3>Option B: from the source code</h3>
-        <p>For developers. Needs Python 3.11 or newer.</p>
+        <p>No installer, so no warning. Needs Python 3.11 or newer, Git and a command window.</p>
         <pre><span class="cmd-comment"># Clone</span>
 git clone https://github.com/<span class="cmd-highlight">BKnmz</span>/jobpilot.git
 cd jobpilot
