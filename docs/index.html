@@ -3,10 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>JobPilot — AI-Powered Job Application Pipeline</title>
-  <meta name="description" content="Scrape jobs, score with AI, tailor your CV, and apply smarter. Free, local, open-source." />
+  <title>JobPilot: find jobs and write a CV for each one</title>
+  <meta name="description" content="JobPilot searches the job sites, scores every job against your CV and writes a matching CV in Word. Free, open source, runs on your computer." />
   <link rel="icon" type="image/png" href="logo.png" />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -23,7 +22,7 @@
     }
 
     body {
-      font-family: 'Inter', sans-serif;
+      font-family: 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
       color: var(--text);
       background: var(--white);
       line-height: 1.6;
@@ -229,6 +228,7 @@
 
     /* ── RESPONSIVE ── */
     @media (max-width: 600px) {
+      .install-box { grid-template-columns: minmax(0, 1fr); } pre { overflow-x: auto; }
       .nav-links { display: none; }
       .stats-strip { gap: 32px; }
       .pipeline { flex-direction: column; }
@@ -251,10 +251,10 @@
 
 <!-- HERO -->
 <section class="hero">
-  <img src="logo.png" alt="JobPilot logo" width="112" height="112" style="border-radius:26px; box-shadow:0 8px 28px rgba(0,0,0,.25); margin-bottom:22px">
-  <div class="hero-badge">🆓 Free · Open Source · Runs Locally</div>
+  <img src="logo.png" alt="JobPilot logo" width="112" height="112" style="border-radius:26px; box-shadow:0 8px 28px rgba(0,0,0,.25); display:block; margin:0 auto 22px">
+  <div class="hero-badge">🆓 Free · Open source · Runs on your computer</div>
   <h1>Job hunting on<br/><span>autopilot</span></h1>
-  <p>Scrape LinkedIn & Stepstone, score every job with Gemini AI, tailor your CV automatically — all from your desktop. Your data is never stored on third-party servers. AI features send text only to the AI provider you choose.</p>
+  <p>Drop in your CV and say which job you want, and where. JobPilot searches the job sites, scores every job against your CV and writes a matching CV in Word. You check it and send it yourself.</p>
   <div class="hero-ctas">
     <a href="https://github.com/BKnmz/jobpilot/releases/latest" class="btn-primary">
       ⬇ Download for Windows
@@ -267,15 +267,15 @@
       ⚡ Quick Install
     </a>
   </div>
-  <p style="font-size:.9rem; color:#94a3b8; margin:20px auto 0;">If Windows SmartScreen warns you (the installer is not code-signed yet), click <strong style="color:white">More info</strong>, then <strong style="color:white">Run anyway</strong>.<br/>Your data stays on your PC in <strong style="color:white">Documents\JobPilot</strong>.</p>
+  <p style="font-size:.9rem; color:#94a3b8; margin:20px auto 0;">If Windows SmartScreen warns you (the installer is not code-signed yet), click <strong style="color:white">More info</strong>, then <strong style="color:white">Run anyway</strong>.<br/>Your files stay on your PC in <strong style="color:white">Documents\JobPilot</strong>.</p>
 </section>
 
 <!-- STATS STRIP -->
 <div class="stats-strip">
   <div class="stat"><div class="stat-val">100%</div><div class="stat-lbl">Free to use</div></div>
-  <div class="stat"><div class="stat-val">0</div><div class="stat-lbl">Data sent to cloud</div></div>
-  <div class="stat"><div class="stat-val">6</div><div class="stat-lbl">Auto-built CV variants</div></div>
-  <div class="stat"><div class="stat-val">3</div><div class="stat-lbl">CV languages (EN · DE · TR)</div></div>
+  <div class="stat"><div class="stat-val">5</div><div class="stat-lbl">Job sites, plus any job you paste</div></div>
+  <div class="stat"><div class="stat-val">4</div><div class="stat-lbl">Languages (EN · DE · ES · TR)</div></div>
+  <div class="stat"><div class="stat-val">0</div><div class="stat-lbl">Applications sent without you</div></div>
 </div>
 
 <!-- HOW TO: the app links here (jobpilot/links.py HOW_TO_URL) -->
@@ -332,7 +332,7 @@
       <div class="step-card" data-step="2">
         <div class="step-icon">📍</div>
         <h3>Say the job and the place</h3>
-        <p>JobPilot suggests job titles from your CV. Remove what does not fit, add your own, and type a city or a country. It then picks the job sites for that country, such as LinkedIn, Indeed, StepStone, InfoJobs or Kariyer.net.</p>
+        <p>JobPilot suggests job titles from your CV. Remove what does not fit, add your own, and type a city or a country. It then searches LinkedIn and, depending on the country, StepStone, InfoJobs or Kariyer.net.</p>
       </div>
       <div class="step-card" data-step="3">
         <div class="step-icon">🔍</div>
@@ -368,64 +368,64 @@
       <div class="feature">
         <div class="feature-icon">🎯</div>
         <div>
-          <h3>AI Match Scoring</h3>
-          <p>Gemini rates every job 1–10 against your CV and explains why in 15 words. Filter low matches instantly.</p>
-        </div>
-      </div>
-      <div class="feature">
-        <div class="feature-icon">📄</div>
-        <div>
-          <h3>Base CVs in English, German &amp; Turkish</h3>
-          <p>One ready-to-send CV per role profile and language, written natively in each language, not translated.</p>
+          <h3>A score for every job</h3>
+          <p>From 1 to 10 against your CV, with a short reason and the requirements you meet and miss.</p>
         </div>
       </div>
       <div class="feature">
         <div class="feature-icon">✍️</div>
         <div>
-          <h3>Per-Job CV Tailoring</h3>
-          <p>AI rewrites your professional summary and reorders bullets to match each job description — no hallucination.</p>
+          <h3>A CV for each job</h3>
+          <p>Your own experience, put in the order the job asks for. JobPilot tells the AI not to add anything that is not in your CV. Check it anyway: AI makes mistakes.</p>
         </div>
       </div>
       <div class="feature">
-        <div class="feature-icon">📁</div>
+        <div class="feature-icon">🌍</div>
         <div>
-          <h3>ATS-Friendly .docx Output</h3>
-          <p>Clean Word documents generated with python-docx. No LaTeX, no LibreOffice, no formatting issues.</p>
-        </div>
-      </div>
-      <div class="feature">
-        <div class="feature-icon">🔒</div>
-        <div>
-          <h3>100% Local & Private</h3>
-          <p>Your CV, job data, and API key stay on your machine. Nothing is stored in the cloud or sent to third parties.</p>
-        </div>
-      </div>
-      <div class="feature">
-        <div class="feature-icon">🆓</div>
-        <div>
-          <h3>Works with the free Gemini tier</h3>
-          <p>Bring your own Google Gemini key — no credit card needed. Pick any model your key offers in Settings.</p>
+          <h3>Four languages</h3>
+          <p>The app and the CVs come in English, German, Spanish and Turkish. Each CV is written in that language, not translated.</p>
         </div>
       </div>
       <div class="feature">
         <div class="feature-icon">🌐</div>
         <div>
-          <h3>LinkedIn & Stepstone</h3>
-          <p>Playwright-based scraper that works with your logged-in browser session. Supports both platforms out of the box.</p>
+          <h3>The big job sites</h3>
+          <p>LinkedIn, plus StepStone, InfoJobs or Kariyer.net depending on the country. Indeed works with your own search link. From any other site, paste the link or the text of a job.</p>
         </div>
       </div>
       <div class="feature">
-        <div class="feature-icon">🏷️</div>
+        <div class="feature-icon">🔒</div>
         <div>
-          <h3>Role Profile Detection</h3>
-          <p>Define the kinds of job you apply for. Every posting is sorted into one of your role profiles, with the keywords your CV covers and misses.</p>
+          <h3>You decide where your data goes</h3>
+          <p>Your files, jobs and key stay on your computer. To score jobs and write CVs, your CV and the job ad are sent to the AI service you choose. With an AI on your own computer (Ollama or LM Studio), they do not leave it.</p>
         </div>
       </div>
       <div class="feature">
-        <div class="feature-icon">📜</div>
+        <div class="feature-icon">🆓</div>
         <div>
-          <h3>Certificate Database</h3>
-          <p>Import your certifications from PDFs. They're automatically pulled into every tailored CV, most relevant first.</p>
+          <h3>Works with a free AI key</h3>
+          <p>A Google Gemini key is free and needs no credit card. Its daily limits can change. OpenAI, Mistral and others work too.</p>
+        </div>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">📁</div>
+        <div>
+          <h3>Plain Word files</h3>
+          <p>A simple layout without tables or graphics, easy for people and recruiting software to read, and easy for you to edit.</p>
+        </div>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">📋</div>
+        <div>
+          <h3>All applications in one list</h3>
+          <p>Status, notes and a reminder to follow up, with an export to Excel.</p>
+        </div>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">✋</div>
+        <div>
+          <h3>Careful with job sites</h3>
+          <p>JobPilot only reads, slowly and a few pages at a time. When a site asks for a login or a security check, it stops and you take over. Some job sites do not allow automated tools; check their terms.</p>
         </div>
       </div>
     </div>
@@ -438,8 +438,8 @@
     <div class="free-banner">
       <div class="fb-icon">🆓</div>
       <div>
-        <h3>Free and open source — no subscription</h3>
-        <p>JobPilot itself costs nothing. It runs on your own Google Gemini key; get one at <a href="https://aistudio.google.com/app/apikey" style="color:#6ee7b7">aistudio.google.com</a>. Google's free tier has daily limits that differ per model and change over time, so the app lets you choose the model. Scraping uses no AI calls at all.</p>
+        <h3>Free and open source, no subscription</h3>
+        <p>JobPilot costs nothing. For the AI you need a free Google Gemini key from <a href="https://aistudio.google.com/app/apikey" style="color:#6ee7b7">aistudio.google.com</a>, or an AI on your own computer. Searching the job sites uses no AI.</p>
       </div>
     </div>
   </div>
@@ -461,19 +461,19 @@
     <div style="text-align:center; margin-bottom: 52px;">
       <div class="section-label" style="color:#93c5fd">Get started</div>
       <h2 style="color:white">Up and running in 3 minutes</h2>
-      <p style="color:#94a3b8; max-width:520px; margin: 0 auto;">Built and tested on Windows with Microsoft Edge (Chrome is detected too). Python 3.11+ required.</p>
+      <p style="color:#94a3b8; max-width:520px; margin: 0 auto;">Built and tested on Windows with Microsoft Edge (Chrome is detected too). Python is only needed for option B.</p>
     </div>
     <div class="install-box">
       <div>
-        <h3>Option A — One click</h3>
+        <h3>Option A: installer</h3>
         <p>Download the Windows installer from the latest release, run it, then open <strong style="color:white">JobPilot</strong> from your Start menu or desktop. No Python needed.</p>
         <a href="https://github.com/BKnmz/jobpilot/releases/latest" class="btn-primary" style="margin-top: 8px; display: inline-flex;">
           ⬇ Download installer
         </a>
       </div>
       <div>
-        <h3>Option B — Git clone</h3>
-        <p>Clone the repo and run the setup commands below.</p>
+        <h3>Option B: from the source code</h3>
+        <p>For developers. Needs Python 3.11 or newer.</p>
         <pre><span class="cmd-comment"># Clone</span>
 git clone https://github.com/<span class="cmd-highlight">BKnmz</span>/jobpilot.git
 cd jobpilot
@@ -486,7 +486,7 @@ python -m jobpilot</pre>
       </div>
     </div>
     <p style="text-align:center; color:#64748b; margin-top: 28px; font-size:0.88rem;">
-      Then open <strong style="color:#94a3b8">1 Setup</strong> in the app to paste your Gemini API key.
+      Then drop in your CV and paste your AI key. JobPilot shows you where to get one.
     </p>
   </div>
 </section>
@@ -494,12 +494,12 @@ python -m jobpilot</pre>
 <!-- FOOTER -->
 <footer>
   <div class="footer-brand">🚀 JobPilot</div>
-  <p>AI-powered job application pipeline — free, local, open-source.</p>
+  <p>Find jobs and write a CV for each one. Free and open source.</p>
   <div class="footer-links">
     <a href="https://github.com/BKnmz/jobpilot">GitHub</a>
     <a href="https://github.com/BKnmz/jobpilot/issues">Report a Bug</a>
     <a href="https://ko-fi.com/consultbknmz">Buy me a coffee</a>
-    <a href="https://aistudio.google.com/app/apikey">Get Gemini API Key</a>
+    <a href="https://aistudio.google.com/app/apikey">Get a free Gemini key</a>
     <a href="https://github.com/BKnmz/jobpilot/blob/main/README.md">Docs</a>
   </div>
   <p style="margin-top: 16px; font-size: 0.8rem;">MIT License · Built with Streamlit, Playwright & Google Gemini</p>
