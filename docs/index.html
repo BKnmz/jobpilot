@@ -51,6 +51,15 @@
     }
     .btn-nav:hover { background: var(--blue); text-decoration: none !important; }
 
+    .nav-right { display: flex; align-items: center; gap: 2rem; }
+    .nav-links { align-items: center; }
+    .btn-coffee {
+      background: #ffdd57; color: #1e293b !important; white-space: nowrap;
+      padding: 7px 16px; border-radius: 8px; font-weight: 600; font-size: 0.88rem;
+    }
+    .btn-coffee:hover { background: #ffd029; text-decoration: none !important; }
+    @media (max-width: 960px) { .nav-links { display: none; } }
+
     /* ── HERO ── */
     .hero {
       background: linear-gradient(135deg, #534DBB 0%, #341F6E 55%, #743095 100%);
@@ -229,7 +238,6 @@
     /* ── RESPONSIVE ── */
     @media (max-width: 600px) {
       .install-box { grid-template-columns: minmax(0, 1fr); } pre { overflow-x: auto; }
-      .nav-links { display: none; }
       .stats-strip { gap: 32px; }
       .pipeline { flex-direction: column; }
       .pipe-arrow { transform: rotate(90deg); }
@@ -241,11 +249,15 @@
 <!-- NAV -->
 <nav>
   <div class="nav-brand"><img src="logo.png" alt="" width="30" height="30" style="border-radius:7px"> JobPilot</div>
+  <div class="nav-right">
   <div class="nav-links">
+    <a href="#demo">Demo</a>
     <a href="#how-it-works">How to</a>
     <a href="#features">Features</a>
     <a href="#install">Install</a>
     <a href="https://github.com/BKnmz/jobpilot" class="btn-nav">⭐ GitHub</a>
+  </div>
+  <a href="https://ko-fi.com/consultbknmz" class="btn-coffee" title="A small tip keeps JobPilot free">☕ Buy me a coffee</a>
   </div>
 </nav>
 
@@ -256,15 +268,15 @@
   <h1>Job hunting on<br/><span>autopilot</span></h1>
   <p>Drop in your CV and say which job you want, and where. JobPilot searches the job sites, scores every job against your CV and writes a matching CV in Word. You check it and send it yourself.</p>
   <div class="hero-ctas">
-    <a href="https://github.com/BKnmz/jobpilot/releases/latest" class="btn-primary">
-      ⬇ Download for Windows
+    <a href="#install" class="btn-primary">
+      ⬇ Get JobPilot for Windows
     </a>
     <a href="https://github.com/BKnmz/jobpilot" class="btn-ghost">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.3 3.44 9.8 8.2 11.38.6.11.82-.26.82-.58v-2.03c-3.34.73-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.09-.74.08-.73.08-.73 1.2.09 1.84 1.24 1.84 1.24 1.07 1.83 2.8 1.3 3.49 1 .11-.78.42-1.3.76-1.6-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 013-.4c1.02.005 2.04.14 3 .4 2.28-1.55 3.29-1.23 3.29-1.23.65 1.66.24 2.88.12 3.18.77.84 1.23 1.91 1.23 3.22 0 4.61-2.81 5.63-5.48 5.92.43.37.81 1.1.81 2.22v3.29c0 .32.22.7.83.58C20.57 21.8 24 17.3 24 12 24 5.37 18.63 0 12 0z"/></svg>
       View on GitHub
     </a>
-    <a href="#install" class="btn-ghost">
-      ⚡ Quick Install
+    <a href="#demo" class="btn-ghost">
+      ▶ See how it looks
     </a>
   </div>
   <p style="font-size:.9rem; color:#94a3b8; margin:20px auto 0;">Windows shows a warning because the installer is not signed. Click <strong style="color:white">More info</strong>, then <strong style="color:white">Run anyway</strong>.<br/>Your files stay on your PC in <strong style="color:white">Documents\JobPilot</strong>.</p>
@@ -277,6 +289,24 @@
   <div class="stat"><div class="stat-val">4</div><div class="stat-lbl">Languages (EN · DE · ES · TR)</div></div>
   <div class="stat"><div class="stat-val">0</div><div class="stat-lbl">Applications sent without you</div></div>
 </div>
+
+<!-- DEMO: when the video is ready, put demo.webm and demo.mp4 into docs/ and replace the <img> with:
+     <video controls preload="none" poster="demo.png" style="width:100%; display:block">
+       <source src="demo.webm" type="video/webm"><source src="demo.mp4" type="video/mp4">
+     </video>
+     and change the caption. No autoplay: the video has music. -->
+<section id="demo" style="padding-bottom:0">
+  <div class="container" style="text-align:center">
+    <div class="section-label">Demo</div>
+    <h2>See how it looks</h2>
+    <figure style="max-width:860px; margin:28px auto 0;">
+      <div style="border:1px solid var(--border); border-radius:14px; overflow:hidden; box-shadow:0 12px 40px rgba(15,23,42,.14);">
+        <img src="demo.png" width="1280" height="934" style="width:100%; height:auto; display:block" alt="The JobPilot page: your CV, the jobs you look for, the Find jobs button and a job with the score 8">
+      </div>
+      <figcaption style="margin-top:14px; color:var(--muted); font-size:.92rem;">The app with sample data. A short video is coming here.</figcaption>
+    </figure>
+  </div>
+</section>
 
 <!-- HOW TO: the app links here (jobpilot/links.py HOW_TO_URL) -->
 <section id="how-it-works">
@@ -468,9 +498,9 @@
         <h3>Option A: installer</h3>
         <p>Download the Windows installer from the latest release, run it, then open <strong style="color:white">JobPilot</strong> from your Start menu or desktop. No Python needed.</p>
         <p><strong style="color:white">Windows will warn you.</strong> A signature costs money every year, and JobPilot is free, so the installer has none. Download it only from this page or from GitHub. Then click <strong style="color:white">More info</strong> and <strong style="color:white">Run anyway</strong>. If there is no such button, Smart App Control blocks unsigned apps on your PC, and JobPilot may not run there.</p>
-        <a href="https://github.com/BKnmz/jobpilot/releases/latest" class="btn-primary" style="margin-top: 8px; display: inline-flex;">
-          ⬇ Download installer
-        </a>
+        <!-- At the first release: replace this line with the button
+             <a href="https://github.com/BKnmz/jobpilot/releases/latest" class="btn-primary" style="margin-top: 8px; display: inline-flex;">⬇ Download installer</a> -->
+        <p style="margin:0"><strong style="color:#93c5fd">The installer comes with the first release, soon.</strong> Until then, use option B.</p>
       </div>
       <div>
         <h3>Option B: from the source code</h3>

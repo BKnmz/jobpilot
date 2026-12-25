@@ -11,6 +11,8 @@
 
 No Python, no GitHub, no command line needed.
 
+> The first installer is not published yet. Until then, use the [source code](#developers).
+
 1. **Download** `JobPilot-Setup-<version>.exe` from the [latest release](https://github.com/BKnmz/jobpilot/releases/latest).
 2. **Run** it and click through the installer. It installs for your user only and needs no admin rights.
 3. If Windows shows a blue **SmartScreen** warning ("Windows protected your PC"), click **More info**, then **Run anyway**. The installer is not signed, because a certificate costs money every year and JobPilot is free. Download it only from this repository. If there is no **Run anyway**, Smart App Control blocks unsigned apps on your PC, and JobPilot may not run there.
