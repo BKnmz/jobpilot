@@ -169,67 +169,39 @@ def setup_status() -> list[dict]:
 
 CSS = """
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
-html, body, [class*="css"] { font-family: 'Inter', sans-serif; }
-
-.brand-header {
-    background: linear-gradient(135deg, #534DBB 0%, #341F6E 55%, #743095 100%);
-    border-radius: 14px; padding: 22px 32px; margin-bottom: 1.4rem;
-    display: flex; align-items: center; gap: 18px;
-}
-.brand-logo  { width: 56px; height: 56px; border-radius: 13px; flex: none; box-shadow: 0 2px 8px rgba(0,0,0,.18); }
-.brand-header .brand-title { color: #ffffff; font-size: 2rem; font-weight: 700; margin: 0; letter-spacing: -0.5px; }
-.brand-header .brand-sub   { color: #f3edff; font-size: 0.95rem; margin: 4px 0 0; }
-.brand-badge {
-    background: rgba(255,255,255,0.22); color: white; border-radius: 20px; padding: 3px 12px;
-    font-size: 0.78rem; font-weight: 600; letter-spacing: 0.4px; margin-left: auto; white-space: nowrap;
-}
-
-.stepper { display:flex; gap:8px; margin:0 0 .6rem; flex-wrap:wrap; }
-.stepper .st-step {
-    flex:1; min-width:120px; text-align:center; padding:8px 10px; border-radius:8px; font-size:.88rem;
-    background:#f8fafc; border:1px solid #e2e8f0; color:#64748b;
-}
-.stepper .st-done    { background:#f0fdf4; border-color:#bbf7d0; color:#166534; }
-.stepper .st-current { background:#f5f0ff; border-color:#7E5BBE; color:#4c2e8f; font-weight:600; }
-.stepper .st-viewing { box-shadow: inset 0 -3px 0 #523296; }
-.stepper-todo { color:#64748b; font-size:.85rem; margin:0 0 1.1rem; }
-.page-intro { color:#475569; font-size:1rem; margin:0 0 1rem; }
-
-.stat-row { display:flex; gap:12px; margin-bottom:1.2rem; flex-wrap:wrap; }
-.stat-pill {
-    background:#f1f5f9; border:1px solid #e2e8f0; border-radius:8px;
-    padding:10px 18px; flex:1; min-width:110px; text-align:center;
-}
-.stat-pill .sp-val { font-size:1.6rem; font-weight:700; color:#523296; line-height:1; }
-.stat-pill .sp-lbl { font-size:0.72rem; color:#64748b; margin-top:2px; text-transform:uppercase; letter-spacing:.5px; }
+.block-container { padding-top: 2.2rem; }
+.jp-brand { display:flex; align-items:center; gap:10px; font-size:1.15rem; font-weight:700; margin-bottom:1rem; }
+.jp-brand img { width:30px; height:30px; border-radius:7px; }
+.jp-brand small { font-size:.72rem; font-weight:600; color:#64748b; }
 
 .score-badge {
-    display:inline-block; width:44px; height:44px; border-radius:50%;
-    font-size:1.25rem; font-weight:700; line-height:44px; text-align:center; color:white;
+    display:inline-block; width:36px; height:36px; border-radius:50%; flex:none;
+    font-size:1.05rem; font-weight:700; line-height:36px; text-align:center; color:white;
 }
-.score-hi  { background:#16a34a; }
-.score-mid { background:#d97706; }
-.score-lo  { background:#dc2626; }
+.score-hi   { background:#15803d; }
+.score-mid  { background:#b45309; }
+.score-lo   { background:#b91c1c; }
+.score-none { background:#64748b; }
 
-.section-heading {
-    font-size:1.05rem; font-weight:600; color:#1e293b;
-    border-left:4px solid #7E5BBE; padding-left:10px; margin:1.2rem 0 0.6rem;
-}
-
-.step-box { background:#f5f0ff; border:1px solid #ddd0f5; border-radius:8px; padding:14px 18px; margin-bottom:12px; }
-.step-num { font-size:0.75rem; font-weight:700; color:#523296; text-transform:uppercase; letter-spacing:.6px; }
-.step-title { font-size:1rem; font-weight:600; color:#3b2670; margin:2px 0 4px; }
-.step-desc  { font-size:0.85rem; color:#475569; }
-
-.tag { border-radius:4px; padding:2px 8px; font-size:0.78rem; font-weight:600; margin-right:4px; display:inline-block; }
-.tag-role { background:#dbeafe; color:#1e40af; }
-.tag-lang { background:#f0fdf4; color:#166534; }
-.kw { border-radius:10px; padding:1px 8px; font-size:0.74rem; margin:0 4px 4px 0; display:inline-block; }
+.jp-card { display:flex; gap:12px; align-items:flex-start; }
+.jp-title { font-weight:600; line-height:1.3; }
+.jp-meta, .jp-reason { font-size:.86rem; margin-top:2px; }
+.jp-meta { opacity:.8; }
+.jp-new { background:#ede9fe; color:#4c2e8f; border-radius:8px; padding:0 7px; font-size:.72rem; font-weight:600; }
+.jp-card { margin-bottom:.7rem; }
+.kw { border-radius:10px; padding:1px 8px; font-size:0.74rem; margin:4px 4px 0 0; display:inline-block; }
 .kw-hit  { background:#dcfce7; color:#166534; }
 .kw-miss { background:#fee2e2; color:#991b1b; }
 .jp-footer { color:#64748b; font-size:0.82rem; text-align:center; margin-top:2.5rem; }
 .jp-footer a { color:#523296; text-decoration:none; }
+/* grey texts readable: at least 4.5:1 on light and dark */
+[data-testid="stCaptionContainer"] { opacity:1; }
+[data-testid="stCaptionContainer"] p { opacity:.8; color:inherit; }
+input::placeholder, textarea::placeholder { opacity:.8 !important; }
+/* keyboard focus */
+a:focus-visible, button:focus-visible, summary:focus-visible { outline:2px solid #7c5cd6 !important; outline-offset:2px; }
+/* "Get a free key" and "Use another AI" as two links on one line */
+.st-key-ai_links a, .st-key-ai_links a p { text-decoration:underline; font-size:.9rem; line-height:1.5; margin:0; padding:0; }
 </style>
 """
 
@@ -273,7 +245,7 @@ def _env() -> dict:
     return env
 
 
-def run_module(module: str, args: list[str] | None = None, timeout: int = 300) -> str:
+def run_module(module: str, args: list[str] | None = None, timeout: int | None = 300) -> str:
     """Run `python -m <module>` and return its combined output.
 
     The process is registered with the launcher so that Quit can stop it."""
@@ -320,18 +292,31 @@ def format_eta(seconds: int) -> str:
 _PROGRESS = re.compile(r"^(Listing page|Reading) (\d+)/(\d+)", re.MULTILINE)
 
 
+_SCORED = re.compile(r"^Scored (\d+)/(\d+)", re.MULTILINE)
+
+
 def progress_from_log(text: str) -> dict | None:
     """The latest progress line of a scrape log: {"phase": "list"|"read", "done", "total", "line"},
     or None before the first one. "Listing page 2/3" has done=1 (page 2 is still running);
-    "Reading 7/15" has done=7."""
+    "Reading 7/15" has done=7.
+
+    A find run also prints "Scored k/N": then "scored" and "score_total" are added. Before any
+    listing or reading line the phase is "score"."""
     found = _PROGRESS.findall(text or "")
-    if not found:
-        return None
-    kind, cur, total = found[-1]
-    cur, total = int(cur), max(1, int(total))
-    if kind == "Reading":
-        return {"phase": "read", "done": cur, "total": total, "line": f"Reading {cur}/{total}"}
-    return {"phase": "list", "done": cur - 1, "total": total, "line": f"Listing page {cur}/{total}"}
+    scored = _SCORED.findall(text or "")
+    progress = None
+    if found:
+        kind, cur, total = found[-1]
+        cur, total = int(cur), max(1, int(total))
+        if kind == "Reading":
+            progress = {"phase": "read", "done": cur, "total": total, "line": f"Reading {cur}/{total}"}
+        else:
+            progress = {"phase": "list", "done": cur - 1, "total": total, "line": f"Listing page {cur}/{total}"}
+    if scored:
+        k, n = int(scored[-1][0]), max(1, int(scored[-1][1]))
+        progress = progress or {"phase": "score", "done": k, "total": n, "line": f"Scored {k}/{n}"}
+        progress.update(scored=k, score_total=n)
+    return progress
 
 
 def start_module_logged(module: str, args: list[str] | None = None, log_path=SCRAPE_LOG) -> subprocess.Popen:
@@ -375,6 +360,20 @@ def open_search_ids() -> set[int]:
     """Active searches that are open in the browser right now (empty when it is not running)."""
     from .. import scraper          # late: pulls in Playwright
     return scraper.open_search_ids()
+
+
+def start_find() -> None:
+    """Start "open, read and score" in the background. It shares the run slot and the log with the
+    scraper: only one of them uses the browser at a time."""
+    stopflag.clear_stop()
+    SCRAPE_RUN["proc"] = start_module_logged("jobpilot.pipeline.find")
+
+
+def take_finished_run() -> None:
+    """Keep the log of a run that has just ended in this session, so its result can be shown."""
+    if SCRAPE_RUN["proc"] is not None and not scrape_running():
+        st.session_state["run_log"] = read_log()
+        SCRAPE_RUN["proc"] = None
 
 
 def list_candidate_tabs() -> list[dict]:

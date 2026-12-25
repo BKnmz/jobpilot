@@ -1,0 +1,242 @@
+"""home_logic.py - what the one-page screen needs to decide, kept out of the UI.
+
+What is still missing, which roles are the user's own, the order of the job cards, the sentence
+after a run, and saving the user's roles and place as job searches. No Streamlit here."""
+import hashlib
+import json
+import os
+import re
+from datetime import date
+
+from . import db, llm, paths, search_builder
+
+_BLOCKED = re.compile(r"^Blocked: site=(\S+) label=(.+?)\s*$", re.MULTILINE)
+_FIND = re.compile(r"^Find: listed=(\d+) read=(\d+) scored=(\d+) errors=(\d+)", re.MULTILINE)
+_AI_ERROR = re.compile(r"^(?:\s*AI error|Scoring stopped): (.+)$", re.MULTILINE)
+
+
+# --- setup -------------------------------------------------------------------------
+
+def missing_setup(ai_ok: bool, cv_ok: bool, roles: list, place: str, own_links: bool) -> list[str]:
+    """What is needed before jobs can be found, as short phrases. `own_links`: the user pasted search
+    links of their own, which work without a job title and a place."""
+    missing = []
+    if not ai_ok:
+        missing.append("your AI key")
+    if not cv_ok:
+        missing.append("your CV")
+    if not own_links:
+        if not roles:
+            missing.append("a job title")
+        if not (place or "").strip():
+            missing.append("a place")
+    return missing
+
+
+def and_list(items: list[str]) -> str:
+    """"a", "a and b", "a, b and c"."""
+    return " and ".join(filter(None, [", ".join(items[:-1]), items[-1]])) if items else ""
+
+
+def real_roles() -> list[dict]:
+    """The active role profiles that are the user's own: the shipped sample is never one of them."""
+    return [p for p in db.get_role_profiles() if p["name"] != paths.SAMPLE_PROFILE_NAME]
+
+
+def has_own_links() -> bool:
+    return any(not s["auto"] for s in db.get_active_searches())
+
+
+# --- job titles and place ----------------------------------------------------------
+
+def sync_searches() -> None:
+    """Make the generated searches match the job titles and the place."""
+    place = db.get_setting("search_place")
+    wanted = search_builder.build_searches(real_roles(), place, db.get_setting("search_country")) if place else []
+    db.sync_auto_searches(wanted)
+
+
+def _retire_sample() -> None:
+    if not real_roles():
+        return
+    for profile in db.get_role_profiles(active_only=False):
+        if profile["name"] == paths.SAMPLE_PROFILE_NAME:
+            db.retire_role_profile(profile["id"])
+
+
+def set_roles(names: list[str]) -> None:
+    """Make these the job titles searched for. Removed ones are only switched off, so their details
+    and the jobs that point to them stay."""
+    wanted = {" ".join(n.split()).casefold(): " ".join(n.split()) for n in names if n.strip()}
+    for profile in db.get_role_profiles(active_only=False):
+        if profile["name"] == paths.SAMPLE_PROFILE_NAME:
+            continue
+        keep = wanted.pop(profile["name"].casefold(), None) is not None
+        db.set_role_profile_active(profile["id"], keep)
+    for name in wanted.values():
+        db.save_role_profile(name=name, keywords=name)
+    _retire_sample()
+    sync_searches()
+
+
+def cv_hash(text: str) -> str:
+    return hashlib.sha1(text.strip().encode("utf-8")).hexdigest()[:12]
+
+
+def read_cv() -> str:
+    try:
+        with open(db.get_cv_path(), encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def needs_suggestion() -> bool:
+    """True when the user has no job title of their own and this CV was not used for suggestions yet."""
+    return not real_roles() and db.get_setting("roles_suggested_for") != cv_hash(read_cv())
+
+
+def suggest_roles() -> None:
+    """Let the AI propose job titles from the CV and save them. Raises when the AI call fails."""
+    text = read_cv()
+    suggestions = llm.suggest_role_profiles(text)
+    existing = {p["name"].casefold(): p for p in db.get_role_profiles(active_only=False)}
+    for item in suggestions:
+        old = existing.get(item["name"].casefold())
+        if old:
+            db.set_role_profile_active(old["id"], True)
+        else:
+            db.save_role_profile(**item)
+    db.set_setting("roles_suggested_for", cv_hash(text))
+    db.set_setting("suggested_titles", json.dumps([item["name"] for item in suggestions]))
+    _retire_sample()
+    sync_searches()
+
+
+def shows_suggestions(roles: list[str]) -> bool:
+    """True while one of the job titles is one the AI suggested."""
+    try:
+        suggested = json.loads(db.get_setting("suggested_titles") or "[]")
+    except ValueError:
+        return False
+    return bool({r.casefold() for r in roles} & {str(s).casefold() for s in suggested})
+
+
+def data_notice(provider: llm.Provider) -> str:
+    """Where the CV goes, in one or two sentences, for the AI in use."""
+    if provider.name == "demo" or getattr(provider, "is_local", lambda: False) is True:
+        return "The AI runs on this computer: your CV and your files do not leave it."
+    preset = getattr(provider, "preset", None)
+    name = preset["label"].split(" (")[0] if preset else provider.label
+    return f"Your CV is sent to {name} to score jobs and write CVs. Your files stay on this computer."
+
+
+# --- AI key ------------------------------------------------------------------------
+
+_REJECTED = ("api_key_invalid", "api key not valid", "permission_denied", "unauthenticated", "401", "403")
+
+
+def check_key(provider: llm.Provider, key: str) -> str:
+    """Save the key and try it at once. Returns "" when it works, else a message for the user.
+    A key the service rejects is not kept."""
+    old = provider.api_key()
+    paths.save_env_value(provider.env_key, key)
+    if not key:
+        return ""
+    try:
+        provider.list_models()
+    except Exception as exc:
+        if any(marker in str(exc).lower() for marker in _REJECTED):
+            paths.save_env_value(provider.env_key, old)
+            return "Google did not accept this key. Copy the whole key again and paste it here."
+        return "The key is saved, but it could not be checked. Is your internet connection working?"
+    return ""
+
+
+# --- jobs --------------------------------------------------------------------------
+
+def order_cards(scored: list[dict], in_writing: list[dict], unscored: list[dict]) -> list[dict]:
+    """Scored jobs (and those whose CV is being written) best first, then the ones waiting for a score."""
+    ranked = sorted(scored + in_writing, key=lambda j: (-(j.get("match_score") or 0), j["id"]))
+    return ranked + sorted(unscored, key=lambda j: j["id"])
+
+
+def age_text(job: dict, today: date | None = None) -> str:
+    """"today", "2 days" ... from the age on the result card plus the days since it was found."""
+    days = job.get("posted_days")
+    if days is None:
+        return ""
+    try:
+        days += max(0, ((today or date.today()) - date.fromisoformat(job["date_found"])).days)
+    except (KeyError, TypeError, ValueError):
+        pass
+    return "today" if days == 0 else f"{days} day{'s' if days != 1 else ''}"
+
+
+WEAK_BELOW = 5
+
+
+def is_weak(job: dict) -> bool:
+    """A scored job below 5. A job without a score is never "weak"."""
+    return job["status"] != "new" and job.get("match_score") is not None and job["match_score"] < WEAK_BELOW
+
+
+def mark_run_start() -> None:
+    """Jobs found from now on are "New", until the next search is started."""
+    db.set_setting("new_after_id", str(db.max_job_id()))
+
+
+def is_new(job: dict, new_after: str) -> bool:
+    return bool(new_after) and job["id"] > int(new_after)
+
+
+# --- runs --------------------------------------------------------------------------
+
+def blocked_sites(log: str) -> list[str]:
+    """Names of the sites that showed a login or security check in this run."""
+    return [label for _, label in _BLOCKED.findall(log or "")]
+
+
+def _plural(n: int, word: str = "job") -> str:
+    return f"{n} {word}{'s' if n != 1 else ''}"
+
+
+def run_summary(log: str) -> tuple[str, str]:
+    """(kind, sentence) for a finished find run. kind: "success", "info" or "warning"."""
+    log = log or ""
+    if "run is already active" in log:
+        return "warning", "A search is already running. Wait for it to finish, then try again."
+    found = _FIND.findall(log)
+    if not found:
+        return "warning", "The search did not finish. Please try again."
+    listed, read, scored, errors = (int(x) for x in found[-1])
+    reason = _AI_ERROR.search(log)
+    if not any((listed, read, scored)):
+        if "Could not find Edge or Chrome" in log or "browser did not start" in log:
+            return "warning", "JobPilot could not open a browser. Install Microsoft Edge or Chrome, then try again."
+        if not errors and not blocked_sites(log):
+            return "info", "Stopped." if "you pressed Stop" in log else "No new jobs this time."
+    text = f"{_plural(listed, 'new job')} found, {read} read, {scored} scored."
+    if "you pressed Stop" in log:
+        text = "Stopped. " + text
+    if errors:
+        why = reason.group(1).rstrip(".") if reason else "the AI did not answer"
+        return "warning", f"{text} {_plural(errors, 'problem')} while scoring: {why}."
+    return "success", text
+
+
+def cv_failure(output: str) -> str:
+    """A plain reason from the output of a failed CV run."""
+    found = re.search(r"^ERROR: (.+)$", output or "", re.MULTILINE)
+    text = found.group(1) if found else ""
+    low = text.lower()
+    if "quota" in low or "429" in low or "rate limit" in low:
+        return "The AI limit is reached. Try again later."
+    if "key" in low:
+        return "The AI key was not accepted. Check it under Settings."
+    return text[:200] or "The AI did not return a CV."
+
+
+def cv_display_name(path: str) -> str:
+    """The name of the file the user dropped in, else the name of the CV file."""
+    return db.get_setting("cv_file_name") or os.path.basename(path)

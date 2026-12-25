@@ -31,18 +31,18 @@ def _live_progress() -> None:
 def _add_messages(added: dict) -> None:
     """Message for a finished 'add the job from my open tab(s)' / 'add by link' run."""
     if added["added"]:
-        st.success(f"Added {added['added']} job(s). Go to 4 Review & Score to score and approve them.")
+        st.success(f"Added {added['added']} job(s). They are scored the next time you click Find jobs.")
     elif added["known"]:
         st.info("That job is already in your list.")
     elif added["not_a_job"]:
         st.warning("The AI found no single job posting on that page (a list of jobs or another kind of page). "
                    "Open the page of one job and try again.")
     elif not added["tabs"]:
-        st.warning("No open tab with a job page was found. Open the job page in the JobPilot browser first "
-                   "(Part 1). Pages of LinkedIn, Indeed, StepStone, Kariyer.net and InfoJobs are read by "
-                   "**Ready to Scrape**, not by this button.")
+        st.warning("No open tab with a job page was found. Open the job page in the JobPilot browser first. "
+                   "Pages of LinkedIn, Indeed, StepStone, Kariyer.net and InfoJobs are read by "
+                   "**Find jobs**, not by this button.")
     else:
-        st.warning("The page could not be read. Check the log above (AI connection in 1 Setup, or a security "
+        st.warning("The page could not be read. Check the log above (your AI key under Settings, or a security "
                    "check in the tab), or paste the text of the job instead.")
 
 
@@ -95,10 +95,13 @@ def _paste_job(running: bool, lang: str) -> None:
     browser opens the page (needs the JobPilot browser)."""
     n = st.session_state.get("paste_job_n", 0)
     st.markdown("**Paste a job**")
-    url_in = kept(st.text_input, "Link of the job (optional)", f"paste_url_{n}", placeholder="https://...")
+    url_in = kept(st.text_input, "Link of the job (optional)", f"paste_url_{n}", placeholder="https://...",
+                  help="With only a link, JobPilot opens the page in its browser and reads it.")
     text_in = kept(st.text_area, "Text of the job posting", f"paste_text_{n}", height=160,
-                   placeholder="Paste the whole posting here. Needed when the site cannot be opened by JobPilot.")
-    if not st.button("Add this job", key=f"paste_btn_{n}", disabled=running, width="stretch"):
+                   placeholder="Paste the whole posting here. Needed when the site cannot be opened by JobPilot.",
+                   help="The AI finds the title, the company and the description in it.")
+    if not st.button("Add this job", key=f"paste_btn_{n}", disabled=running, width="stretch",
+                     help="Adds the job to your list. It gets its score the next time you click Find jobs."):
         return
     url, text = url_in.strip(), text_in.strip()
     if not url and not text:
@@ -118,7 +121,7 @@ def _paste_job(running: bool, lang: str) -> None:
             return
         if status == "added":
             flash(f"Added: {md_escape(job['title'])}" + (f" at {md_escape(job['company'])}" if job["company"] else "")
-                  + ". Go to 4 Review & Score to score and approve it.", "scrape")
+                  + ". It is scored the next time you click Find jobs.", "scrape")
             forget(f"paste_url_{n}", f"paste_text_{n}")
             st.session_state["paste_job_n"] = n + 1
             st.rerun()
@@ -129,7 +132,7 @@ def _paste_job(running: bool, lang: str) -> None:
         else:
             st.error("The text is too short to be a job posting.")
     elif not common.browser_running():
-        st.error("No browser is open. Click **Open Browser** in Part 1 so JobPilot can open the link, "
+        st.error("No browser is open. Click **Open the browser** so JobPilot can open the link, "
                  "or paste the text of the job as well.")
     else:
         st.session_state.pop("scrape_log", None)
@@ -147,8 +150,8 @@ def _tab_offer(running: bool, lang: str) -> None:
     if offer is None:
         return
     if not offer:
-        st.info("No open tab to offer. Open the job page in the JobPilot browser (Part 1) first. Pages of "
-                "LinkedIn, Indeed, StepStone, Kariyer.net and InfoJobs are read by **Ready to Scrape**; "
+        st.info("No open tab to offer. Open the job page in the JobPilot browser first. Pages of "
+                "LinkedIn, Indeed, StepStone, Kariyer.net and InfoJobs are read by **Find jobs**; "
                 "mail, bank and account pages are never offered.")
         return
     st.caption(f"Tick the tabs that show ONE job (at most {MAX_TABS}). Only the ticked tabs are read and their text "
@@ -156,10 +159,12 @@ def _tab_offer(running: bool, lang: str) -> None:
     picked = []
     for i, tab in enumerate(offer):
         if st.checkbox(f"{md_escape(tab['title'] or '(no title)')}  ·  {md_escape(tab['host'])}", value=False,
-                       key=f"tab_pick_{i}_{abs(hash(tab['url'])) % 10**8}"):
+                       key=f"tab_pick_{i}_{abs(hash(tab['url'])) % 10**8}",
+                       help="Tick it when this tab shows one job."):
             picked.append(tab["url"])
     col_read, col_cancel = st.columns([3, 1])
-    if col_read.button("Read the selected tabs", key="read_tabs", type="primary", width="stretch", disabled=running):
+    if col_read.button("Read the selected tabs", key="read_tabs", width="stretch", disabled=running,
+                       help="Reads only the ticked tabs and adds their jobs to your list."):
         if not picked:
             st.warning("Tick at least one tab first.")
         elif len(picked) > MAX_TABS:
@@ -171,7 +176,7 @@ def _tab_offer(running: bool, lang: str) -> None:
                 args += ["--tab-url", url]
             common.start_scrape(args)
             st.rerun()
-    if col_cancel.button("Cancel", key="cancel_tabs", width="stretch"):
+    if col_cancel.button("Cancel", key="cancel_tabs", width="stretch", help="Closes this list. Nothing is read."):
         st.session_state.pop("tab_offer", None)
         st.rerun()
 
@@ -185,13 +190,19 @@ def _add_any_job(running: bool) -> None:
       <div class="step-desc">For a company career page or a small job board: open the job in the JobPilot browser and click the button, or paste the job here. The AI reads the title, company and description.</div>
     </div>
     """, unsafe_allow_html=True)
+    add_job_controls(running)
+
+
+def add_job_controls(running: bool) -> None:
+    """The open-tab picker and the paste form (also shown on the main page)."""
     langs = db.get_enabled_languages()
     lang = kept(st.selectbox, "CV language for these jobs", "addjob_lang", options=langs,
-                format_func=lambda code: languages.get(code).native, valid=langs)
+                format_func=lambda code: languages.get(code).native, valid=langs,
+                help="The language JobPilot writes your CV in for these jobs.")
     if st.button("➕ Add the job from my open tab(s)", width="stretch", disabled=running, key="add_open_tabs",
                  help="Shows the open tabs that are not LinkedIn, Indeed, StepStone, Kariyer.net or InfoJobs pages "
                       "(and not mail, bank or account pages). You pick the tabs; only those are read. "
-                      "Needs the JobPilot browser (Part 1)."):
+                      "Needs the JobPilot browser."):
         st.session_state.pop("scrape_log", None)
         with st.spinner("Looking at the open tabs ..."):
             st.session_state["tab_offer"] = common.list_candidate_tabs()

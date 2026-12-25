@@ -1,0 +1,243 @@
+"""The job cards of the main page: best first, "Weaker matches", and the titles not read yet."""
+import streamlit as st
+
+from ... import db, home_logic, languages, paths
+from .. import common, cv_queue
+from ..common import esc, link, md_escape
+
+FIRST_CARDS = 5
+MORE = 10
+DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+CHECK_NOTE = "Check your CV before sending."
+
+
+def job_language(job: dict) -> str:
+    return job["language"] if job.get("language") in languages.codes() else languages.DEFAULT_LANGUAGE
+
+
+def shown(key: str, first: int) -> int:
+    return st.session_state.get(f"shown_{key}", first)
+
+
+def show_more_button(key: str, hidden: int, first: int, step: int = MORE) -> None:
+    if hidden > 0:
+        st.button(f"Show more ({hidden})", key=f"more_{key}", on_click=st.session_state.__setitem__,
+                  args=(f"shown_{key}", shown(key, first) + step), help="Shows more of this list.")
+
+
+def _remember_open(key: str) -> None:
+    st.session_state[f"open_{key}"] = st.session_state[key]
+
+
+def expander(label: str, key: str):
+    """An expander that stays as the user left it when the count in its label changes (Streamlit
+    would otherwise close it)."""
+    return st.expander(label, key=key, expanded=st.session_state.get(f"open_{key}", False),
+                       on_change=_remember_open, args=(key,))
+
+
+# --- actions and their Undo ----------------------------------------------------------
+
+def removed(area: str) -> list[dict]:
+    """The jobs taken out of this list in this session, shaped like job rows so they keep their place.
+    One that changed elsewhere meanwhile is forgotten."""
+    entries = st.session_state.setdefault("removed", {})
+    rows = []
+    for job_id, entry in list(entries.items()):
+        job = db.get_job(job_id)
+        if not job or job["status"] != entry["kind"]:
+            del entries[job_id]
+        elif entry["area"] == area:
+            rows.append({**entry["job"], "removed": entry["kind"]})
+    return rows
+
+
+def _take_out(job: dict, kind: str, area: str) -> None:
+    if db.set_status(job["id"], kind):
+        st.session_state.setdefault("removed", {})[job["id"]] = {"job": job, "kind": kind, "area": area}
+
+
+def reject_button(job: dict, area: str, key: str) -> None:
+    st.button("Not for me", key=key, type="tertiary", on_click=_take_out, args=(job, "rejected", area),
+              help="Hides this job. You can undo it.")
+
+
+def applied_button(job: dict, area: str, key: str) -> None:
+    st.button("I applied", key=key, on_click=_take_out, args=(job, "applied", area),
+              help=f"Click after you applied. JobPilot reminds you to follow up in {db.get_follow_up_days()} days.")
+
+
+def _undo(job_id: int) -> None:
+    entry = st.session_state["removed"].pop(job_id)
+    if entry["kind"] == "applied":
+        if not db.undo_applied(job_id):
+            st.toast("This can no longer be undone.")
+    else:
+        db.set_status(job_id, entry["job"]["status"])
+
+
+def removed_line(job: dict, area: str) -> None:
+    """Where the card was: what happened, and Undo."""
+    what = "Moved to applied" if job["removed"] == "applied" else "Removed"
+    with st.container(horizontal=True, vertical_alignment="center"):
+        st.caption(f"{what}: {md_escape(job['title'])}", width="content")
+        st.button("Undo", key=f"undo_{area}_{job['id']}", type="tertiary", on_click=_undo, args=(job["id"],),
+                  help="Puts the job back where it was.")
+
+
+def _create_cv(job_id: int, lang: str) -> None:
+    db.set_status(job_id, "approved")
+    cv_queue.add(job_id, lang)
+
+
+# --- one job -------------------------------------------------------------------------
+
+def _badge(job: dict) -> str:
+    score = job["match_score"]
+    if job["status"] == "new" or score is None:
+        return '<span class="score-badge score-none">…</span>'
+    level = "score-hi" if score >= 7 else "score-mid" if score >= 4 else "score-lo"
+    return f'<span class="score-badge {level}">{int(score)}</span>'
+
+
+def _card_html(job: dict, running: bool, new_after: str) -> str:
+    reason = job["notes"] or ""
+    if job["status"] == "new" or job["match_score"] is None:
+        reason = "scoring..." if running else "Not scored yet. Find jobs scores it."
+    meta = " · ".join(x for x in (job["company"], job["location"], home_logic.age_text(job)) if x)
+    matched, missing = db.job_keywords(job)
+    tags = "".join(f'<span class="kw kw-hit">✓ {esc(k)}</span>' for k in matched)
+    tags += "".join(f'<span class="kw kw-miss">✗ {esc(k)}</span>' for k in missing)
+    new = ' <span class="jp-new">New</span>' if home_logic.is_new(job, new_after) else ""
+    return (f'<div class="jp-card">{_badge(job)}<div><div class="jp-title">{esc(job["title"])}{new}</div>'
+            f'<div class="jp-meta">{esc(meta)}</div><div class="jp-reason">{esc(reason)}</div>{tags}</div></div>')
+
+
+def download(job: dict, key: str) -> None:
+    cv_file = paths.resolve(job["cv_path"])
+    if cv_file.exists():
+        st.download_button("Download CV", data=cv_file.read_bytes(), file_name=cv_file.name, mime=DOCX,
+                           key=key, on_click="ignore", icon=":material/download:",
+                           help="Saves the Word file, ready to check and send.")
+    else:
+        st.caption("The CV file is missing.")
+
+
+def cv_controls(job: dict, state: dict, prefix: str) -> None:
+    """"Create CV", "Writing your CV...", "Download CV" or "Try again"."""
+    jid, status = job["id"], state.get("state")
+    if status in ("queued", "writing"):
+        st.markdown(":material/hourglass_top: Writing your CV..." if status == "writing"
+                    else ":material/schedule: Waiting to be written...", width="content")
+    elif job["cv_path"] and status != "failed":
+        download(job, f"{prefix}dl_{jid}")
+    else:
+        st.button("Try again" if status == "failed" else "Create CV", key=f"{prefix}cv_{jid}",
+                  on_click=_create_cv, args=(jid, job_language(job)),
+                  help="The AI writes a CV for this job, based on your own CV.")
+
+
+def failure(state: dict) -> None:
+    if state.get("state") == "failed":
+        st.error(f"Your CV could not be written. {md_escape(state.get('reason'))}")
+
+
+def busy(state: dict) -> bool:
+    return state.get("state") in ("queued", "writing")
+
+
+def _actions(job: dict, state: dict) -> None:
+    """The buttons of a job in the list (card or compact row)."""
+    jid = job["id"]
+    cv_controls(job, state, "")
+    if state.get("state") == "ready":
+        applied_button(job, "jobs", f"applied_{jid}")
+    elif not busy(state):
+        reject_button(job, "jobs", f"no_{jid}")
+    link(job["source_url"], "View the ad")
+
+
+def _card(job: dict, running: bool, new_after: str) -> None:
+    state = cv_queue.STATES.get(job["id"], {})
+    with st.container(border=True):
+        st.markdown(_card_html(job, running, new_after), unsafe_allow_html=True)
+        failure(state)
+        with st.container(horizontal=True, vertical_alignment="center"):
+            _actions(job, state)
+        if state.get("state") == "ready":
+            st.caption(CHECK_NOTE)
+
+
+def _row(job: dict, new_after: str) -> None:
+    """A weaker match on one line, with the same actions."""
+    state = cv_queue.STATES.get(job["id"], {})
+    new = " :violet-badge[New]" if home_logic.is_new(job, new_after) else ""
+    failure(state)
+    with st.container(horizontal=True, vertical_alignment="center", key=f"row_{job['id']}"):
+        st.markdown(f"**{int(job['match_score'])}** &nbsp; {md_escape(job['title'])} — "
+                    f"{md_escape(job['company'])}{new}")
+        _actions(job, state)
+    if state.get("state") == "ready":
+        st.caption(CHECK_NOTE)
+
+
+# --- the list ------------------------------------------------------------------------
+
+def _listed_rows(jobs: list[dict]) -> None:
+    st.markdown("  \n".join(f"{md_escape(j['title'])} — {md_escape(j['company'])}" for j in jobs))
+
+
+def _limited(jobs: list[dict], limit: int, draw) -> int:
+    """Draw up to `limit` jobs, with the Undo lines in their places. Returns how many jobs are left."""
+    drawn = 0
+    for job in jobs:
+        if drawn >= limit:
+            break
+        if "removed" in job:
+            removed_line(job, "jobs")
+        else:
+            draw(job)
+            drawn += 1
+    return sum("removed" not in j for j in jobs) - drawn
+
+
+def jobs_section(running: bool, read_more) -> None:
+    """The cards, best first. `read_more` starts a run that reads the titles not read yet."""
+    new_after = db.get_setting("new_after_id")
+    gone = removed("jobs")
+    in_writing = [j for j in db.get_jobs_by_status("approved") if j["id"] in cv_queue.STATES]
+    scored = db.get_jobs_by_status("scored") + in_writing + [j for j in gone if j["status"] != "new"]
+    unscored = db.get_jobs_by_status("new") + [j for j in gone if j["status"] == "new"]
+    weak = [j for j in scored if home_logic.is_weak(j)]
+    cards = home_logic.order_cards([j for j in scored if not home_logic.is_weak(j)], [], unscored)
+    limit = shown("jobs", FIRST_CARDS)
+    hidden = _limited(cards, limit, lambda job: _card(job, running, new_after))
+    show_more_button("jobs", hidden, FIRST_CARDS)
+
+    if weak:
+        count = sum("removed" not in j for j in weak)
+        with expander(f"Weaker matches ({count})", "weaker"):
+            limit = shown("weak", MORE)
+            hidden = _limited(home_logic.order_cards(weak, [], []), limit, lambda job: _row(job, new_after))
+            show_more_button("weak", hidden, MORE)
+
+    listed = db.get_unread_listed()
+    if not listed:
+        return
+    if running:
+        st.caption(f"reading... {len(listed)} more found")
+        _listed_rows(listed[:FIRST_CARDS])
+    else:
+        with st.expander("Not read yet", key="not_read"):
+            st.caption(f"{len(listed)} job title(s) found but not read, so they have no score.")
+            _listed_rows(listed[:30])
+            if st.button("Read more", key="read_more", disabled=read_more is None,
+                         help="Reads the best of these jobs and scores them."):
+                read_more()
+
+
+def signature() -> tuple:
+    """Changes whenever something outside the refreshing part of the page must be redrawn."""
+    counts = db.count_by_status()
+    return (common.scrape_running(), tuple(sorted((k, v["state"]) for k, v in list(cv_queue.STATES.items()))),
+            counts.get("approved", 0), sum(counts.get(s, 0) for s in db.TRACKED_STATUSES))

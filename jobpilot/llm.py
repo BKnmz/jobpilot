@@ -57,7 +57,7 @@ class Provider:
         key = self.api_key()
         if not key:
             raise LLMError(
-                f"{self.env_key} is not set. Add it in the app's 1 Setup tab. "
+                f"{self.env_key} is not set. Add it under Settings. "
                 f"Get a key at {self.key_url}"
             )
         return key
@@ -372,7 +372,7 @@ class OpenAICompatibleProvider(Provider):
 
         base = self.base_url()
         if not base:
-            raise LLMError("No server address is set. Add it in the app's 1 Setup tab.")
+            raise LLMError("No server address is set. Add it under Settings.")
         try:
             response = requests.request(method, f"{base}{path}", headers=self._headers(),
                                         json=payload, timeout=self.timeout)
@@ -403,7 +403,7 @@ class OpenAICompatibleProvider(Provider):
         detail = redact(" ".join(str(detail).split())[:300], self)
         if code in (401, 403):
             return LLMError(f"{self.preset['label'].split(' (')[0]} rejected the key (HTTP {code}). "
-                            f"Check the key in 1 Setup. {detail}")
+                            f"Check the key under Settings. {detail}")
         names_model = _model_missing(detail) or bool(model and model in str(detail))
         if code == 404 and not names_model:     # wrong address, not a missing model: no model fallback
             return LLMError(f"The server at {self.base_url()} has nothing at {path} (HTTP 404). The address "
@@ -427,11 +427,11 @@ class OpenAICompatibleProvider(Provider):
             models = self.list_models()
         except Exception as exc:
             raise LLMError(f"Could not read the model list ({redact(str(exc), self)[:160]}). "
-                           "Type a model name in 1 Setup → Advanced.") from None
+                           "Type a model name in Settings → Advanced.") from None
         model = pick_default(self.preset_key(), models, task)
         if not model:
             raise LLMError("The server lists no models. Load one (for example in Ollama or LM Studio) "
-                           "or type a model name in 1 Setup → Advanced.")
+                           "or type a model name in Settings → Advanced.")
         return model
 
     def _chat(self, payload: dict) -> dict:
@@ -689,12 +689,12 @@ def _explain(exc: Exception, provider: Provider, model: str) -> LLMError:
     if "404" in low or "not found" in low or "not_found" in low:
         return LLMError(
             f"The model '{model}' is not available for your {provider.label} key. "
-            f"Choose another one in 1 Setup → AI models. ({msg[:160]})")
+            f"Choose another one in Settings → Choose your AI. ({msg[:160]})")
     if is_rate_limit(exc):
         return QuotaError(f"{provider.label} rate limit or quota reached for '{model}': {msg[:300]}")
     if is_retryable(exc):
         return LLMError(f"{provider.label} is busy right now ('{model}'). Try again in a few minutes, "
-                        f"or pick another model in 1 Setup. ({msg[:200]})")
+                        f"or pick another model under Settings. ({msg[:200]})")
     return LLMError(f"{provider.label} call failed ({model}): {msg[:400]}")
 
 

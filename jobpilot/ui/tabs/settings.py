@@ -9,12 +9,12 @@ from .. import common
 from ..common import cv_is_unchanged_sample, flash, forget, heading, intro, kept, show_flash
 
 _CONTACT_LABELS = {
-    "full_name": ("Full name", "Jane Doe"),
-    "email": ("Email", "jane@example.com"),
-    "phone": ("Phone", "+49 151 000 0000"),
-    "location": ("Location", "Munich, Germany"),
-    "linkedin_url": ("LinkedIn", "linkedin.com/in/janedoe"),
-    "website": ("Website (optional)", "janedoe.dev"),
+    "full_name": ("Full name", "First and last name"),
+    "email": ("Email", "Your email address"),
+    "phone": ("Phone", "With country code"),
+    "location": ("Location", "City, country"),
+    "linkedin_url": ("LinkedIn", "Your profile link"),
+    "website": ("Website (optional)", "Your website"),
 }
 
 
@@ -41,7 +41,7 @@ def _key_form(provider: llm.Provider) -> None:
     with st.container(border=True):
         st.caption(f"{provider.label} — get a key at {provider.key_url}. {provider.key_hint}")
         key_field = f"api_key_{provider.name}"
-        new_key = kept(st.text_input, provider.env_key, key_field, value=current, type="password")
+        new_key = kept(st.text_input, "AI key", key_field, value=current, type="password")
         if st.button(f"💾 Save {provider.label} key", key=f"save_key_{provider.name}", width="stretch"):
             paths.save_env_value(provider.env_key, new_key.strip())
             forget(key_field)
@@ -64,10 +64,10 @@ def _compat_form(provider: llm.OpenAICompatibleProvider) -> None:
         preset = presets[choice]
         same = choice == saved_preset
         url = kept(st.text_input, "Server address (base URL)", f"oc_url_{choice}",
-                   value=(saved_url if same and saved_url else preset["base_url"]), placeholder="https://example.com/v1")
+                   value=(saved_url if same and saved_url else preset["base_url"]), placeholder="The address from your AI service, ending in /v1")
         key = ""
         if preset["needs_key"] or choice == "custom":
-            key = kept(st.text_input, "API key" + ("" if preset["needs_key"] else " (optional)"),
+            key = kept(st.text_input, "AI key" + ("" if preset["needs_key"] else " (optional)"),
                        f"oc_key_{choice}", value=provider.api_key() if same else "", type="password")
             if preset["key_url"]:
                 st.link_button("Get a key", preset["key_url"])
@@ -174,7 +174,7 @@ def _ai_section() -> None:
 
 def _contact_section() -> None:
     st.markdown("#### Contact details")
-    st.caption("Used in the header of generated CVs. Leave empty to take them from your master CV.")
+    st.caption("Used in the header of generated CVs. Leave empty to take them from your CV.")
     current = db.get_profile()
     with st.container(border=True):
         cols = st.columns(2)
@@ -199,18 +199,18 @@ def _import_cv(uploaded) -> None:
         return
     cv_import.save_master_cv(text)
     st.session_state["cv_upload_n"] = st.session_state.get("cv_upload_n", 0) + 1
-    flash(f"Your CV is saved as the master CV ({len(text.split())} words read from {uploaded.name}).",
+    flash(f"Your CV is saved ({len(text.split())} words read from {uploaded.name}).",
           "settings")
     st.rerun()
 
 
 def _cv_section() -> None:
-    st.markdown("#### Master CV")
+    st.markdown("#### Your CV")
     st.caption("Upload your CV once; every tailored version is derived from it. "
                "Word, PDF, Markdown and text files work.")
     n = st.session_state.get("cv_upload_n", 0)
     uploaded = st.file_uploader("Upload your CV", type=list(cv_import.SUPPORTED), key=f"cv_upload_{n}")
-    if uploaded is not None and st.button("💾 Use this file as my master CV", width="stretch"):
+    if uploaded is not None and st.button("💾 Use this file as my CV", width="stretch"):
         _import_cv(uploaded)
 
     current = db.get_cv_path()
@@ -221,9 +221,9 @@ def _cv_section() -> None:
 
     with st.expander("Advanced: use a CV file from another folder"):
         with st.container(border=True):
-            new_path = kept(st.text_input, "Absolute path to master CV", "cv_path_input", value=db.get_setting("master_cv_path", ""),
+            new_path = kept(st.text_input, "Full path to your CV file", "cv_path_input", value=db.get_setting("master_cv_path", ""),
                                      placeholder=r"e.g. C:\Users\you\Documents\my_cv.md",
-                                     help="A markdown file. Leave blank to use master_cv.md in your data folder.")
+                                     help="A markdown file. Leave blank to use the CV in your data folder.")
             if st.button("💾 Save path", key="save_cv_path", width="stretch"):
                 db.set_setting("master_cv_path", new_path.strip())
                 forget("cv_path_input")
@@ -266,11 +266,11 @@ def _profile_form(profile: dict | None) -> None:
                          help="Certificates with one of these tags are listed in the CV.")
         with st.expander("Advanced"):
             cv_path = kept(st.text_input, "Own source CV (optional)", k["cv_path"],
-                           value=p.get("cv_path", ""), placeholder="absolute path; blank = master CV")
-        if st.button("💾 Save role profile" if profile else "➕ Add role profile",
+                           value=p.get("cv_path", ""), placeholder="full path; blank = your CV")
+        if st.button("💾 Save job title" if profile else "➕ Add job title",
                      key=f"save_rp_{pid or 'new'}", width="stretch"):
             if not name.strip():
-                st.error("Give the role profile a name.")
+                st.error("Give the job title a name.")
             else:
                 db.save_role_profile(pid, name=name, keywords=keywords, headline=headline,
                                      focus=focus, cert_tags=cert_tags, cv_path=cv_path,
@@ -299,13 +299,13 @@ def _run_suggestion() -> bool:
 
 def _suggest_section() -> None:
     with st.container(border=True):
-        st.caption("JobPilot reads your master CV and proposes up to 3 kinds of job you can apply "
+        st.caption("JobPilot reads your CV and proposes up to 3 kinds of job you can apply "
                    "for. You review and edit them; nothing is saved until you click Save.")
         cv_path = db.get_cv_path()
         if not os.path.exists(cv_path):
-            st.warning("Add your master CV first (see Master CV above).")
+            st.warning("Add your CV first (see Your CV above).")
             return
-        if st.button("✨ Suggest role profiles from my CV", key="suggest_profiles", width="stretch"):
+        if st.button("✨ Suggest job titles from my CV", key="suggest_profiles", width="stretch"):
             _run_suggestion()
         if st.session_state.get("suggest_error"):
             st.error(st.session_state["suggest_error"])
@@ -317,7 +317,7 @@ def _suggest_section() -> None:
             picks = []
             for i, s in enumerate(suggestions):
                 st.markdown(f"**Suggestion {i + 1}**")
-                keep = kept(st.checkbox, "Use this profile", f"sug_keep_{i}", value=True)
+                keep = kept(st.checkbox, "Use this job title", f"sug_keep_{i}", value=True)
                 values = {
                     "name": kept(st.text_input, "Name", f"sug_name_{i}", value=s["name"]),
                     "keywords": kept(st.text_input, "Keywords", f"sug_kw_{i}", value=s["keywords"]),
@@ -328,7 +328,7 @@ def _suggest_section() -> None:
                                       value=s["cert_tags"]),
                 }
                 picks.append((keep, values))
-            if st.button("💾 Save selected profiles", key="save_suggestions", width="stretch"):
+            if st.button("💾 Save selected job titles", key="save_suggestions", width="stretch"):
                 existing = {p["name"].strip().lower() for p in db.get_role_profiles(active_only=False)}
                 saved = 0
                 for keep, values in picks:
@@ -355,7 +355,7 @@ def _sample_offer(profiles: list[dict]) -> None:
     sample = next((p for p in profiles if p["name"] == paths.SAMPLE_PROFILE_NAME), None)
     if not sample or not os.path.exists(db.get_cv_path()) or cv_is_unchanged_sample(db.get_cv_path()):
         return
-    if st.button("Replace the sample profile with profiles suggested from my CV", key="replace_sample",
+    if st.button("Replace the sample job title with titles suggested from my CV", key="replace_sample",
                  width="stretch"):
         if _run_suggestion():          # the sample goes only once real suggestions are in hand
             db.delete_role_profile(sample["id"])
@@ -370,7 +370,7 @@ def _delete_button(profile: dict) -> None:
             st.session_state[key] = True
             st.rerun()
         return
-    st.warning(f"Delete the role profile `{profile['name']}`? Its base CVs are unlinked too.")
+    st.warning(f"Delete the job title `{profile['name']}`? Its base CVs are unlinked too.")
     yes, no, _ = st.columns([1, 1, 4])
     if yes.button("Yes, delete it", key=f"del_yes_{profile['id']}", type="primary"):
         st.session_state.pop(key, None)
@@ -382,19 +382,19 @@ def _delete_button(profile: dict) -> None:
 
 
 def _profiles_section() -> None:
-    st.markdown("#### Role profiles")
+    st.markdown("#### Job titles")
     st.caption("The kinds of job you apply for. Each one gets its own base CV per language, "
                "and the scorer sorts every job into one of them.")
     saved = st.session_state.pop("suggest_saved", None)
     if saved is not None:
-        st.success(f"Saved {saved} role profile(s). Edit them below at any time.")
+        st.success(f"Saved {saved} job title(s). Edit them below at any time.")
     profiles = db.get_role_profiles(active_only=False)
     if not profiles:
-        st.info("No role profiles yet. Let JobPilot suggest them from your master CV, "
+        st.info("No job titles yet. Let JobPilot suggest them from your CV, "
                 "or add one by hand.")
     if any(p["name"] == paths.SAMPLE_PROFILE_NAME for p in profiles):
-        st.info("The profile below is only a sample. Upload your CV, then replace it with "
-                "profiles suggested from your CV, or edit it.")
+        st.info("The job title below is only a sample. Upload your CV, then replace it with "
+                "titles suggested from your CV, or edit it.")
     _sample_offer(profiles)
     _suggest_section()
     for profile in profiles:
@@ -402,15 +402,15 @@ def _profiles_section() -> None:
             _profile_form(profile)
             source = db.get_profile_cv_path(profile["id"])
             if not os.path.exists(source):
-                st.error(f"✗ Source CV not found: `{source}`")
+                st.error(f"✗ CV file not found: `{source}`")
             _delete_button(profile)
-    with st.expander("➕ Add a role profile"):
+    with st.expander("➕ Add a job title"):
         _profile_form(None)
 
 
 def render() -> None:
-    heading("1 Setup")
-    intro("Set up your AI key and your CV, then create a role profile for each kind of job you want.")
+    heading("Settings")
+    intro("Everything here is optional: AI service, contact details, CV, languages and job titles.")
     show_flash("settings")
     _files_section()
     _ai_section()

@@ -1,7 +1,7 @@
 """Stats page: counts per status, the application funnel, and Manage data (delete jobs, start over)."""
 import streamlit as st
 
-from ... import db
+from ... import applications, db
 from ..common import flash, heading, intro, show_flash
 
 _ICONS = {"listed": "📋", "new": "🔵", "scored": "🟡", "approved": "🟢", "rejected": "🔴", "applied": "⭐",
@@ -29,6 +29,10 @@ def _confirmed_action(key: str, label: str, warning: str, confirm_label: str, ac
         st.rerun()
 
 
+_STAGES = {"scraped": "Found", "approved": "Ready to send", "applied": "Applied", "interview": "Interview",
+           "offer": "Offer"}
+
+
 def _funnel() -> None:
     """Counts and conversion from scraped jobs to approved, applied, interview and offer."""
     counts = db.funnel_counts()
@@ -37,12 +41,12 @@ def _funnel() -> None:
     st.markdown("#### Application funnel")
     stages = ("scraped", "approved", "applied", "interview", "offer")
     for col, stage in zip(st.columns(len(stages)), stages):
-        col.metric(stage.capitalize(), counts[stage])
+        col.metric(_STAGES[stage], counts[stage])
     rows, previous = [], None
     for stage in stages:
         rows.append({
-            "Stage": stage.capitalize(), "Jobs": counts[stage],
-            "Of scraped": f"{counts[stage] / counts['scraped']:.0%}",
+            "Stage": _STAGES[stage], "Jobs": counts[stage],
+            "Of found": f"{counts[stage] / counts['scraped']:.0%}",
             "Of previous stage": "" if previous is None or not previous else f"{counts[stage] / previous:.0%}",
         })
         previous = counts[stage]
@@ -66,22 +70,22 @@ def _manage_data() -> None:
     st.markdown("#### Manage data")
     st.caption("Each action asks once more before anything is deleted.")
     _confirmed_action(
-        "rejected", "🗑 Delete rejected jobs",
-        "Delete every job you rejected? This cannot be undone.", "Yes, delete rejected jobs",
-        lambda: f"Deleted {db.delete_rejected_jobs()} rejected job(s).")
+        "rejected", "🗑 Delete the Not for me jobs",
+        "Delete every job you marked Not for me? This cannot be undone.", "Yes, delete them",
+        lambda: f"Deleted {db.delete_rejected_jobs()} job(s).")
     _confirmed_action(
         "all", "🗑 Delete all jobs",
-        "Delete ALL jobs, including approved and applied ones? This cannot be undone.",
+        "Delete ALL jobs, including those you applied for? This cannot be undone.",
         "Yes, delete all jobs", lambda: f"Deleted {db.delete_all_jobs()} job(s).")
 
     def start_over() -> str:
         db.start_over()
-        return "Started over. Your CV, API key, contact details and role profiles were kept."
+        return "Started over. Your CV, AI key, contact details and job titles were kept."
 
     _confirmed_action(
         "start_over", "⟲ Start over",
-        "Delete all jobs, all searches and all base CV records? Your master CV, API key, "
-        "contact details and role profiles are kept. This cannot be undone.",
+        "Delete all jobs, all searches and all base CV records? Your CV, AI key, "
+        "contact details and job titles are kept. This cannot be undone.",
         "Yes, start over", start_over)
 
 
@@ -94,14 +98,14 @@ def render() -> None:
         cert_total = conn.execute("SELECT COUNT(*) FROM certificates WHERE is_active=1").fetchone()[0]
 
     if not data:
-        st.info("No jobs in the database yet. Use 3 Scrape to fetch some.")
+        st.info("No jobs in the database yet. Use Find jobs on the main page to fetch some.")
     else:
         col_jobs, col_certs = st.columns(2)
         col_jobs.metric("Total jobs in DB", sum(data.values()))
         col_certs.metric("Active certificates", cert_total)
-        st.bar_chart(data)
+        st.bar_chart({applications.status_label(s): n for s, n in data.items()})
         for col, (status, count) in zip(st.columns(len(data)), data.items()):
-            col.metric(f"{_ICONS.get(status, '⚪')} {status.capitalize()}", count)
+            col.metric(f"{_ICONS.get(status, '⚪')} {applications.status_label(status)}", count)
 
     st.divider()
     _funnel()

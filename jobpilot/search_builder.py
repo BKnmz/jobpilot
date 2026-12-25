@@ -116,6 +116,11 @@ def _find(folded: str, names: dict):
     return names[max(hits, key=len)] if hits else None
 
 
+def country_names() -> dict[str, str]:
+    """{ISO code: English name} of the countries that can be told apart."""
+    return {code: names[0] for code, names in _COUNTRIES.items()}
+
+
 def parse_place(place: str, default_country: str = "") -> Place:
     """Read 'München', 'Izmir, Türkiye', 'Remote' or 'Spain' into a Place.
 

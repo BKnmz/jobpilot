@@ -364,6 +364,29 @@ def set_status(job_id: int, status: str, note: str = "") -> bool:
     return True
 
 
+def undo_applied(job_id: int) -> bool:
+    """Take back a mistaken "applied" while it is still the newest event: the job is "approved" again,
+    the event is removed and the reminder cleared. False when anything happened since.
+
+    set_status() refuses to leave a tracked status; this is the one, narrow exception."""
+    with _connect() as conn:
+        job = conn.execute("SELECT status FROM jobs WHERE id=?", (job_id,)).fetchone()
+        events = conn.execute("SELECT id, status FROM job_events WHERE job_id=? ORDER BY id DESC",
+                              (job_id,)).fetchall()
+        if not job or job["status"] != "applied" or not events or events[0]["status"] != "applied":
+            return False
+        if any(e["status"] in TRACKED_STATUSES for e in events[1:]):
+            return False
+        conn.execute("DELETE FROM job_events WHERE id=?", (events[0]["id"],))
+        conn.execute("UPDATE jobs SET status='approved', follow_up_on=NULL WHERE id=?", (job_id,))
+    return True
+
+
+def max_job_id() -> int:
+    with _connect() as conn:
+        return conn.execute("SELECT COALESCE(MAX(id), 0) FROM jobs").fetchone()[0]
+
+
 def update_status(job_id, status) -> bool:
     """Older name of set_status()."""
     return set_status(job_id, status)
@@ -774,6 +797,21 @@ def delete_role_profile(profile_id: int) -> None:
     with _connect() as conn:
         conn.execute("DELETE FROM role_profiles WHERE id=?", (profile_id,))
         conn.execute("DELETE FROM role_cvs WHERE profile_id=?", (profile_id,))
+
+
+def set_role_profile_active(profile_id: int, active: bool) -> None:
+    with _connect() as conn:
+        conn.execute("UPDATE role_profiles SET active=? WHERE id=?", (int(active), profile_id))
+
+
+def retire_role_profile(profile_id: int) -> None:
+    """Remove a role profile, or only switch it off when jobs still point to it."""
+    with _connect() as conn:
+        in_use = conn.execute("SELECT 1 FROM jobs WHERE role_profile=?", (profile_id,)).fetchone()
+    if in_use:
+        set_role_profile_active(profile_id, False)
+    else:
+        delete_role_profile(profile_id)
 
 
 def get_profile_name(profile_id: int | None) -> str:

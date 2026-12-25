@@ -44,9 +44,9 @@ def _how_to_copy(portal) -> None:
 
 
 def render() -> None:
-    heading("2 Searches")
+    heading("Search links")
     intro("Paste the link of a job search you made on LinkedIn, Indeed, StepStone, Kariyer.net or InfoJobs, "
-          "and pick the role profile it is for.")
+          "and pick the job title it is for.")
     show_flash("searches")
     labels = profile_labels()
 
@@ -68,7 +68,7 @@ def render() -> None:
                 if week != known.is_past_week(url):
                     if db.update_search_url(s["id"], known.with_past_week(url, week)):
                         flash(f"{s['label']}: past-week filter {'on' if week else 'off'}. "
-                              "Click Open Browser to open it with the new filter.", "searches")
+                              "It is used the next time you click Find jobs.", "searches")
                     else:
                         st.session_state.pop(week_key, None)
                         flash(f"{s['label']}: the same search with that filter already exists.", "searches")
@@ -94,7 +94,7 @@ def render() -> None:
 
     st.markdown("#### Add a new search")
     if not labels:
-        st.warning("Create your role profiles first: 1 Setup → Role profiles. JobPilot can suggest them from your CV.")
+        st.warning("Add a job title on the main page first.")
         return
 
     # Typed input survives validation errors and visits to other pages (see common.kept). After a
@@ -106,7 +106,7 @@ def render() -> None:
         label_in = kept(col_a.text_input, "Label", field["label"], placeholder="e.g. LinkedIn Analyst Germany")
         platform_in = kept(col_b.selectbox, "Platform", field["platform"], options=list(portals.BY_NAME),
                            format_func=lambda name: portals.BY_NAME[name].label, valid=list(portals.BY_NAME))
-        role_in = kept(col_c.selectbox, "Role profile", field["role"], options=list(labels),
+        role_in = kept(col_c.selectbox, "Job title", field["role"], options=list(labels),
                        format_func=lambda pid: labels[pid], valid=list(labels))
         lang_in = kept(col_d.selectbox, "CV language", field["lang"], options=db.get_enabled_languages(),
                        format_func=lambda c: languages.get(c).native, valid=db.get_enabled_languages())

@@ -1,6 +1,7 @@
 """cv_import.py — turn an uploaded CV (.docx, .pdf, .md, .txt) into master CV text."""
 import io
 import os
+import re
 import shutil
 from datetime import datetime
 from pathlib import Path
@@ -84,3 +85,40 @@ def save_master_cv(text: str) -> None:
     default.parent.mkdir(parents=True, exist_ok=True)
     default.write_text(text + "\n", encoding="utf-8")
     db.set_setting("master_cv_path", str(default))
+
+
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_LINKEDIN = re.compile(r"(?:https?://)?(?:[a-z]{2,3}\.)?linkedin\.com/in/[^\s|,;)\]>]+", re.IGNORECASE)
+# A phone number starts with + or 0, so that year ranges ("2018 - 2020") are not taken for one.
+_PHONE = re.compile(r"(?<![\w.])(?:\+|00|\(?0)[\d \t()./-]{6,20}\d")
+_NAME = re.compile(r"^[^\W\d_][\w.'\u2019-]*(?: [^\W\d_][\w.'\u2019-]*){1,3}$")
+_NOT_A_NAME = {"curriculum", "vitae", "resume", "résumé", "lebenslauf", "özgeçmiş", "profile", "summary",
+               "contact", "professional"}
+
+
+def guess_contact(text: str) -> dict:
+    """The contact details a CV states plainly: full_name, email, phone, linkedin_url (found ones only)."""
+    lines = [ln.strip().lstrip("#").strip(" *_\t") for ln in (text or "").splitlines()]
+    lines = [ln for ln in lines if ln]
+    found = {}
+    if match := _EMAIL.search(text or ""):
+        found["email"] = match.group().rstrip(".")
+    if match := _LINKEDIN.search(text or ""):
+        found["linkedin_url"] = match.group().rstrip("./")
+    for match in _PHONE.finditer(text or ""):
+        if 8 <= sum(c.isdigit() for c in match.group()) <= 15:
+            found["phone"] = match.group().strip()
+            break
+    for line in lines[:5]:
+        if _NAME.match(line) and not _NOT_A_NAME & set(line.lower().split()):
+            found["full_name"] = line
+            break
+    return found
+
+
+def fill_empty_contact(text: str) -> None:
+    """Take contact details from the CV for the fields that are still empty. Never overwrites."""
+    current = db.get_profile()
+    new = {key: value for key, value in guess_contact(text).items() if not current.get(key)}
+    if new:
+        db.set_profile_fields(new)

@@ -1,0 +1,118 @@
+"""The logic behind the one-page screen: what is missing, card order, result sentence, job titles,
+and contact details from a CV."""
+import ast
+from datetime import date
+
+import pytest
+
+from jobpilot import cv_import, db, home_logic, paths
+
+
+def test_missing_setup_lists_what_is_needed():
+    assert home_logic.missing_setup(False, False, [], "", False) == ["your AI key", "your CV", "a job title", "a place"]
+    assert home_logic.missing_setup(True, True, [{"name": "Planner"}], "Berlin", False) == []
+    assert home_logic.missing_setup(True, True, [], "", True) == []          # pasted links are enough
+    assert home_logic.and_list(["a", "b", "c"]) == "a, b and c" and home_logic.and_list(["a"]) == "a"
+
+
+def test_cards_are_best_first_then_the_unscored():
+    scored = [{"id": 1, "match_score": 4}, {"id": 2, "match_score": 9}]
+    writing = [{"id": 3, "match_score": 7}]
+    unscored = [{"id": 5, "match_score": None}, {"id": 4, "match_score": None}]
+    assert [j["id"] for j in home_logic.order_cards(scored, writing, unscored)] == [2, 3, 1, 4, 5]
+
+
+def test_age_counts_the_days_since_the_job_was_found():
+    job = {"posted_days": 1, "date_found": "2026-01-01"}
+    assert home_logic.age_text(job, date(2026, 1, 2)) == "2 days"
+    assert home_logic.age_text({"posted_days": 0, "date_found": "2026-01-01"}, date(2026, 1, 1)) == "today"
+    assert home_logic.age_text({"posted_days": None}) == ""
+
+
+@pytest.mark.parametrize("log, kind, text", [
+    ("Find: listed=12 read=8 scored=8 errors=0 blocked=-", "success", "12 new jobs found, 8 read, 8 scored."),
+    ("Find: listed=0 read=0 scored=0 errors=0 blocked=-", "info", "No new jobs this time."),
+    ("Stopped: you pressed Stop.\nFind: listed=3 read=1 scored=1 errors=0 blocked=-", "success", "Stopped. 3 new jobs"),
+    ("  AI error: the daily quota is reached.\nFind: listed=2 read=2 scored=0 errors=1 blocked=-",
+     "warning", "1 problem while scoring: the daily quota is reached."),
+    ("Another run is already active (process 3).", "warning", "already running"),
+    ("Listing page 1/3", "warning", "did not finish"),
+    ("The browser did not start in time.\nFind: listed=0 read=0 scored=0 errors=0 blocked=-",
+     "warning", "could not open a browser"),
+])
+def test_run_summary(log, kind, text):
+    got_kind, sentence = home_logic.run_summary(log)
+    assert got_kind == kind and text in sentence
+
+
+def test_blocked_sites_are_read_from_the_log():
+    log = "Blocked: site=linkedin label=LinkedIn\nBlocked: site=kariyer label=Kariyer.net\n"
+    assert home_logic.blocked_sites(log) == ["LinkedIn", "Kariyer.net"]
+
+
+def test_cv_failure_is_plain():
+    assert "limit" in home_logic.cv_failure("ERROR: 429 quota exceeded")
+    assert "Settings" in home_logic.cv_failure("ERROR: the key was rejected")
+    assert home_logic.cv_failure("") == "The AI did not return a CV."
+
+
+def test_removing_a_job_title_keeps_its_details_and_makes_searches(profiles):
+    db.set_setting("search_place", "Berlin")
+    home_logic.set_roles(["supply chain analyst", "Planner"])
+    assert [r["name"] for r in home_logic.real_roles()] == ["Supply Chain Analyst", "Planner"]
+    kept = {p["name"]: p for p in db.get_role_profiles(active_only=False)}
+    assert kept["Operations Analyst"]["active"] == 0 and kept["Operations Analyst"]["headline"]
+    labels = [s["label"] for s in db.get_active_searches()]
+    assert any(x.startswith("Planner - LinkedIn") for x in labels)
+    assert not any(x.startswith("Operations Analyst") for x in labels)
+
+
+def test_the_sample_profile_is_never_the_users_and_goes_once_there_is_a_real_one():
+    db.save_role_profile(name=paths.SAMPLE_PROFILE_NAME)
+    assert home_logic.real_roles() == []
+    home_logic.set_roles(["Planner"])
+    assert [p["name"] for p in db.get_role_profiles(active_only=False)] == ["Planner"]
+
+
+def test_roles_are_suggested_once_per_cv(fake_llm, master_cv):
+    fake_llm.answers.append('{"profiles": [{"name": "Planner", "keywords": "planning"}]}')
+    assert home_logic.needs_suggestion()
+    home_logic.suggest_roles()
+    assert [r["name"] for r in home_logic.real_roles()] == ["Planner"]
+    home_logic.set_roles([])
+    assert not home_logic.needs_suggestion()              # the user removed them: do not bring them back
+
+
+def test_contact_details_from_a_cv():
+    found = cv_import.guess_contact("# Alex Demo\nBerlin | +49 151 000 0000 | alex@example.com | "
+                                    "linkedin.com/in/alexdemo\nAnalyst, 2018 - 2024")
+    assert found == {"full_name": "Alex Demo", "email": "alex@example.com", "phone": "+49 151 000 0000",
+                     "linkedin_url": "linkedin.com/in/alexdemo"}
+    assert cv_import.guess_contact("Curriculum Vitae\nworked 2018 - 2024") == {}
+
+
+def test_contact_details_never_overwrite_what_the_user_entered():
+    db.set_profile_fields({"email": "mine@example.com"})
+    cv_import.fill_empty_contact("Alex Demo\nother@example.com\n+49 151 000 0000")
+    profile = db.get_profile()
+    assert profile["email"] == "mine@example.com" and profile["phone"] == "+49 151 000 0000"
+
+
+CONTROLS = {"button", "download_button", "link_button", "text_input", "text_area", "selectbox", "multiselect",
+            "file_uploader", "checkbox", "kept"}
+
+
+@pytest.mark.parametrize("file, functions", [
+    ("app.py", None), ("tabs/home.py", None), ("tabs/home_setup.py", None), ("tabs/home_jobs.py", None),
+    ("tabs/home_applications.py", None), ("tabs/scrape.py", {"_paste_job", "_tab_offer", "add_job_controls"}),
+])
+def test_every_control_of_the_main_page_explains_itself(file, functions):
+    """A hover text on each button and field, so a new one without it fails here."""
+    tree = ast.parse((paths.PKG_DIR / "ui" / file).read_text(encoding="utf-8"))
+    scopes = [tree] if functions is None else [n for n in tree.body if getattr(n, "name", "") in functions]
+    assert functions is None or len(scopes) == len(functions)
+    calls = [n for scope in scopes for n in ast.walk(scope) if isinstance(n, ast.Call)]
+    controls = [c for c in calls if getattr(c.func, "attr", getattr(c.func, "id", "")) in CONTROLS]
+    assert controls
+    silent = [f"{file}:{c.lineno}" for c in controls if "help" not in {k.arg for k in c.keywords}]
+    assert not silent
