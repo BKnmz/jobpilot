@@ -4,6 +4,9 @@ score.py — Score new jobs against the master CV.
 Usage:
     python -m jobpilot.pipeline.score              # up to 10 jobs
     python -m jobpilot.pipeline.score --limit 25
+    python -m jobpilot.pipeline.score --again      # jobs whose score belongs to an earlier CV
+
+Lines the app reads from an --again run: Scored k/N, AI error: <reason>, Rescored: done=D errors=E left=L
 """
 import argparse
 import os
@@ -11,6 +14,19 @@ import sys
 import time
 
 from .. import db, llm, stopflag
+
+MAX_AGAIN = 40               # AI calls in one --again run
+MAX_ERRORS_IN_ROW = 3
+
+
+def _one_line(text) -> str:
+    return " ".join(str(text or "").split())
+
+
+def _plain_reason(exc: Exception) -> str:
+    if isinstance(exc, llm.QuotaError):
+        return "the AI service's rate limit or daily quota is reached. Try again later."
+    return _one_line(exc)[:250]
 
 
 def load_master_cv() -> str | None:
@@ -34,7 +50,7 @@ def score_one(job: dict, master_cv: str, profiles: list[dict]) -> dict:
     result = llm.score_job(job["title"], job["company"], job["location"],
                            job["jd_text"] or "", master_cv, profiles)
     db.save_score(job["id"], result["score"], result["reason"], result["role_profile"],
-                  result["matched"], result["missing"])
+                  result["matched"], result["missing"], scored_cv=db.cv_hash(master_cv))
     return result
 
 
@@ -85,10 +101,72 @@ def score_new_jobs(limit: int = 10, pause: float | None = None) -> tuple[int, in
     return scored, errors
 
 
+def score_again() -> int:
+    """Score the jobs again whose score belongs to an earlier CV, best first. A job keeps its old score
+    until the new one is there. Returns the exit code."""
+    master_cv = load_master_cv()
+    if master_cv is None:
+        return 1
+    old = db.get_old_scores(db.cv_hash(master_cv))
+    rows = old[:MAX_AGAIN]
+    done = errors = errors_in_row = 0
+    try:
+        provider = llm.active_provider()
+        profiles = db.get_role_profiles()
+        if rows:
+            print(f"Scored 0/{len(rows)}", flush=True)
+        for i, job in enumerate(rows):
+            if i:
+                llm._wait(provider.min_interval)
+            if stopflag.stop_requested():
+                break
+            try:
+                result = score_one(job, master_cv, profiles)
+            except Exception as exc:
+                if stopflag.stop_requested():          # Stop cut the retries short: not an AI error
+                    break
+                errors += 1
+                errors_in_row += 1
+                print(f"  Not scored: {_one_line(job['title'])} @ {_one_line(job['company'])}")
+                print(f"  AI error: {_plain_reason(exc)}", flush=True)
+                if isinstance(exc, llm.QuotaError) or errors_in_row >= MAX_ERRORS_IN_ROW:
+                    break
+            else:
+                errors_in_row = 0
+                done += 1
+                print(f"  [{result['score']}/10] {_one_line(job['title'])} @ {_one_line(job['company'])}")
+                print(f"Scored {done}/{len(rows)}", flush=True)
+    finally:
+        if stopflag.stop_requested():
+            print("Stopped: you pressed Stop. Work finished so far is kept.")
+        print(f"Rescored: done={done} errors={errors} left={len(old) - done}", flush=True)
+    return 1 if errors else 0
+
+
+def run_again() -> int:
+    """Take the run lock and score again. The app clears the stop flag before it starts this."""
+    db.init_db()
+    if not stopflag.acquire_lock():
+        print(f"Another run is already active (process {stopflag.lock_holder()}). "
+              "Wait for it to finish, or press Stop.")
+        return 1
+    try:
+        llm.stop_check = stopflag.stop_requested
+        return score_again()
+    finally:
+        llm.stop_check = None
+        stopflag.clear_stop()
+        stopflag.release_lock()
+
+
 def main():
     parser = argparse.ArgumentParser(description="Score new jobs against your CV")
     parser.add_argument("--limit", type=int, default=10, help="Max jobs to score (default 10)")
+    parser.add_argument("--again", action="store_true",
+                        help=f"Score up to {MAX_AGAIN} jobs again whose score belongs to an earlier CV")
     args = parser.parse_args()
+    if args.again:
+        sys.exit(run_again())
     holder = stopflag.lock_holder(stopflag.FIND_FILE)
     if holder:
         print(f"A find run is active (process {holder}) and scores the jobs itself. "

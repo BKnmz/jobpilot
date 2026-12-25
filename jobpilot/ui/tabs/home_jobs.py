@@ -3,13 +3,16 @@ import streamlit as st
 
 from ... import db, home_logic, languages, paths
 from ...i18n import later, t, tn
+from ...pipeline import score
 from .. import common, cv_queue
 from ..common import esc, link, md_escape
+from . import home_setup
 
 FIRST_CARDS = 5
 MORE = 10
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 CHECK_NOTE = later("Check your CV before sending.")
+OLD_SCORE = later("score from your old CV")
 
 
 def job_language(job: dict) -> str:
@@ -102,11 +105,12 @@ def _badge(job: dict) -> str:
     return f'<span class="score-badge {level}">{int(score)}</span>'
 
 
-def _card_html(job: dict, running: bool, new_after: str) -> str:
+def _card_html(job: dict, running: bool, new_after: str, cv: str) -> str:
     reason = job["notes"] or ""
     if job["status"] == "new" or job["match_score"] is None:
         reason = t("scoring...") if running else t("Not scored yet. Find jobs scores it.")
-    meta = " · ".join(x for x in (job["company"], job["location"], home_logic.age_text(job)) if x)
+    old = t(OLD_SCORE) if db.has_old_score(job, cv) else ""
+    meta = " · ".join(x for x in (job["company"], job["location"], home_logic.age_text(job), old) if x)
     matched, missing = db.job_keywords(job)
     tags = "".join(f'<span class="kw kw-hit">✓ {esc(k)}</span>' for k in matched)
     tags += "".join(f'<span class="kw kw-miss">✗ {esc(k)}</span>' for k in missing)
@@ -159,10 +163,10 @@ def _actions(job: dict, state: dict) -> None:
     link(job["source_url"], t("View the ad"))
 
 
-def _card(job: dict, running: bool, new_after: str) -> None:
+def _card(job: dict, running: bool, new_after: str, cv: str) -> None:
     state = cv_queue.STATES.get(job["id"], {})
     with st.container(border=True):
-        st.markdown(_card_html(job, running, new_after), unsafe_allow_html=True)
+        st.markdown(_card_html(job, running, new_after, cv), unsafe_allow_html=True)
         failure(state)
         with st.container(horizontal=True, vertical_alignment="center"):
             _actions(job, state)
@@ -170,14 +174,15 @@ def _card(job: dict, running: bool, new_after: str) -> None:
             st.caption(t(CHECK_NOTE))
 
 
-def _row(job: dict, new_after: str) -> None:
+def _row(job: dict, new_after: str, cv: str) -> None:
     """A weaker match on one line, with the same actions."""
     state = cv_queue.STATES.get(job["id"], {})
     new = f" :violet-badge[{t('New')}]" if home_logic.is_new(job, new_after) else ""
+    old = f" · {t(OLD_SCORE)}" if db.has_old_score(job, cv) else ""
     failure(state)
     with st.container(horizontal=True, vertical_alignment="center", key=f"row_{job['id']}"):
         st.markdown(f"**{int(job['match_score'])}** &nbsp; {md_escape(job['title'])} — "
-                    f"{md_escape(job['company'])}{new}")
+                    f"{md_escape(job['company'])}{old}{new}")
         _actions(job, state)
     if state.get("state") == "ready":
         st.caption(t(CHECK_NOTE))
@@ -203,9 +208,33 @@ def _limited(jobs: list[dict], limit: int, draw) -> int:
     return sum("removed" not in j for j in jobs) - drawn
 
 
+def _score_again() -> None:
+    st.session_state.pop("run_log", None)
+    common.start_score_again()
+
+
+def _old_scores_note(cv: str) -> None:
+    """After a CV change: the scores still belong to the old CV."""
+    old = db.get_old_scores(cv)
+    if not old:
+        return
+    with st.container(border=True):
+        st.markdown(tn(len(old), "You have a new CV. The score of 1 job still belongs to the old one.",
+                       "You have a new CV. The scores of {n} jobs still belong to the old one."))
+        with st.container(horizontal=True, vertical_alignment="center"):
+            st.button(t("Score again"), key="score_again", on_click=_score_again, icon=":material/refresh:",
+                      disabled=not home_setup.ai_ready(),
+                      help=t("The AI compares these jobs with your new CV, the best {n} first.", n=score.MAX_AGAIN))
+            st.button(t("Keep the scores"), key="keep_scores", type="tertiary", on_click=db.keep_old_scores,
+                      args=(cv,), help=t("Hides this message, for example after a small correction in your CV."))
+
+
 def jobs_section(running: bool, read_more) -> None:
     """The cards, best first. `read_more` starts a run that reads the titles not read yet."""
     new_after = db.get_setting("new_after_id")
+    cv = db.cv_hash(db.read_cv()) if home_setup.cv_ready() else ""
+    if not running:
+        _old_scores_note(cv)
     gone = removed("jobs")
     in_writing = [j for j in db.get_jobs_by_status("approved") if j["id"] in cv_queue.STATES]
     scored = db.get_jobs_by_status("scored") + in_writing + [j for j in gone if j["status"] != "new"]
@@ -213,14 +242,14 @@ def jobs_section(running: bool, read_more) -> None:
     weak = [j for j in scored if home_logic.is_weak(j)]
     cards = home_logic.order_cards([j for j in scored if not home_logic.is_weak(j)], [], unscored)
     limit = shown("jobs", FIRST_CARDS)
-    hidden = _limited(cards, limit, lambda job: _card(job, running, new_after))
+    hidden = _limited(cards, limit, lambda job: _card(job, running, new_after, cv))
     show_more_button("jobs", hidden, FIRST_CARDS)
 
     if weak:
         count = sum("removed" not in j for j in weak)
         with expander(t("Weaker matches ({n})", n=count), "weaker"):
             limit = shown("weak", MORE)
-            hidden = _limited(home_logic.order_cards(weak, [], []), limit, lambda job: _row(job, new_after))
+            hidden = _limited(home_logic.order_cards(weak, [], []), limit, lambda job: _row(job, new_after, cv))
             show_more_button("weak", hidden, MORE)
 
     listed = db.get_unread_listed([s["id"] for s in db.get_active_searches()])      # only these can be read

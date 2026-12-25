@@ -2,17 +2,18 @@
 
 What is still missing, which roles are the user's own, the order of the job cards, the sentence
 after a run, and saving the user's roles and place as job searches. No Streamlit here."""
-import hashlib
 import json
 import os
 import re
 from datetime import date
 
 from . import browser, db, llm, paths, search_builder
+from .db import cv_hash, read_cv
 from .i18n import t, tn
 
 _BLOCKED = re.compile(r"^Blocked: site=(\S+) label=(.+?)\s*$", re.MULTILINE)
 _FIND = re.compile(r"^Find: listed=(\d+) read=(\d+) scored=(\d+) errors=(\d+)", re.MULTILINE)
+_RESCORED = re.compile(r"^Rescored: done=(\d+) errors=(\d+) left=(\d+)", re.MULTILINE)
 _AI_ERROR = re.compile(r"^(?:\s*AI error|Scoring stopped): (.+)$", re.MULTILINE)
 
 
@@ -78,18 +79,6 @@ def set_roles(names: list[str]) -> None:
         db.save_role_profile(name=name, keywords=name)
     _retire_sample()
     sync_searches()
-
-
-def cv_hash(text: str) -> str:
-    return hashlib.sha1(text.strip().encode("utf-8")).hexdigest()[:12]
-
-
-def read_cv() -> str:
-    try:
-        with open(db.get_cv_path(), encoding="utf-8") as f:
-            return f.read()
-    except OSError:
-        return ""
 
 
 def needs_suggestion() -> bool:
@@ -228,11 +217,12 @@ def run_summary(log: str) -> tuple[str, str]:
         return "warning", t("A search is already running. Wait for it to finish, then try again.")
     if browser.REFUSED in log:
         return "warning", t("Your browser did not let JobPilot connect. Start again and click **Allow** when it asks.")
+    if again := _RESCORED.search(log):
+        return _rescore_summary(log, *(int(x) for x in again.groups()))
     found = _FIND.findall(log)
     if not found:
         return "warning", t("The search did not finish. Please try again.")
     listed, read, scored, errors = (int(x) for x in found[-1])
-    reason = _AI_ERROR.search(log)
     if not any((listed, read, scored)):
         if "Could not find Edge or Chrome" in log or "browser did not start" in log:
             return "warning", t("JobPilot could not open a browser. Install Microsoft Edge or Chrome, then try again.")
@@ -243,10 +233,23 @@ def run_summary(log: str) -> tuple[str, str]:
     if "you pressed Stop" in log:
         text = t("Stopped.") + " " + text
     if errors:
-        why = reason.group(1).rstrip(".") if reason else t("the AI did not answer")
-        return "warning", text + " " + tn(errors, "1 problem while scoring: {why}.",
-                                           "{n} problems while scoring: {why}.", why=why)
+        return "warning", text + " " + _scoring_problems(log, errors)
     return "success", text
+
+
+def _scoring_problems(log: str, errors: int) -> str:
+    reason = _AI_ERROR.search(log)
+    why = reason.group(1).rstrip(".") if reason else t("the AI did not answer")
+    return tn(errors, "1 problem while scoring: {why}.", "{n} problems while scoring: {why}.", why=why)
+
+
+def _rescore_summary(log: str, done: int, errors: int, left: int) -> tuple[str, str]:
+    text = tn(done, "1 job scored again for your new CV.", "{n} jobs scored again for your new CV.")
+    if "you pressed Stop" in log:
+        text = t("Stopped.") + " " + text
+    if errors:
+        return "warning", text + " " + _scoring_problems(log, errors)
+    return ("info" if left else "success"), text
 
 
 def cv_failure(output: str) -> str:

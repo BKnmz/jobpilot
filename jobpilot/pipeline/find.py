@@ -24,6 +24,7 @@ import time
 
 from .. import db, llm, portals, scraper, stopflag
 from . import score
+from .score import _one_line, _plain_reason
 
 MAX_SCORES = 40              # AI scoring calls per run
 MAX_ERRORS_IN_ROW = 3
@@ -50,16 +51,6 @@ class _WholeLines:
     def flush(self) -> None:
         with self.lock:
             self.out.flush()
-
-
-def _one_line(text) -> str:
-    return " ".join(str(text or "").split())
-
-
-def _plain_reason(exc: Exception) -> str:
-    if isinstance(exc, llm.QuotaError):
-        return "the AI service's rate limit or daily quota is reached. Try again later."
-    return _one_line(exc)[:250]
 
 
 def _score_while_reading(reading_done: threading.Event, older: set[int], totals: dict) -> None:

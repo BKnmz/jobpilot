@@ -306,6 +306,12 @@ def start_find() -> None:
     SCRAPE_RUN["proc"] = start_module_logged("jobpilot.pipeline.find")
 
 
+def start_score_again() -> None:
+    """Score the jobs again that were scored against an earlier CV. Shares the run slot with start_find()."""
+    stopflag.clear_stop()
+    SCRAPE_RUN["proc"] = start_module_logged("jobpilot.pipeline.score", ["--again"])
+
+
 def take_finished_run() -> None:
     """Keep the log of a run that has just ended in this session, so its result can be shown."""
     if SCRAPE_RUN["proc"] is not None and not scrape_running():

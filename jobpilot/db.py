@@ -1,6 +1,7 @@
 """
 db.py — SQLite storage (jobs.db under JOBPILOT_HOME) and all database helpers.
 """
+import hashlib
 import json
 import os
 import re
@@ -29,10 +30,13 @@ def _connect():
         conn.close()
 
 
-def _add_column(conn, table: str, column: str, decl: str) -> None:
+def _add_column(conn, table: str, column: str, decl: str) -> bool:
+    """Add a column to an older database. True when it was missing."""
     existing = [r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()]
-    if column not in existing:
-        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+    if column in existing:
+        return False
+    conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+    return True
 
 
 # Statuses once you have applied. "declined" = the company said no, "withdrawn" = you pulled out.
@@ -130,6 +134,7 @@ def init_db():
         _add_column(conn, "jobs", "prerank", "REAL")          # zero-cost rank used to pick what to read
         _add_column(conn, "jobs", "follow_up_on", "TEXT")     # ISO date: when to follow up
         _add_column(conn, "jobs", "read_failures", "INTEGER") # failed tries to read the description
+        no_cv_noted = _add_column(conn, "jobs", "scored_cv", "TEXT")   # cv_hash of the CV behind the score
         _add_column(conn, "searches", "last_opened_at", "TEXT")
         _add_column(conn, "searches", "auto", "INTEGER DEFAULT 0")   # see sync_auto_searches
         conn.execute("CREATE INDEX IF NOT EXISTS idx_job_events_job ON job_events(job_id)")
@@ -143,6 +148,10 @@ def init_db():
         _seed_role_profiles(conn)
         _backfill_events(conn)
         _purge_orphan_events(conn)
+    if no_cv_noted:                   # scores from before this column: made for the CV in use, as far as we know
+        if cv := read_cv().strip():
+            with _connect() as conn:
+                conn.execute("UPDATE jobs SET scored_cv=? WHERE match_score IS NOT NULL", (cv_hash(cv),))
 
 
 _BACKFILL_FLAG = "tracker_backfilled"
@@ -301,21 +310,38 @@ def count_by_status() -> dict:
 
 
 def save_score(job_id: int, score: int, reason: str, role_profile: int | None,
-               matched: list[str] | None = None, missing: list[str] | None = None):
-    """Store the score. Only a 'new' job becomes 'scored': the user may have rejected or approved it
+               matched: list[str] | None = None, missing: list[str] | None = None,
+               scored_cv: str | None = None):
+    """Store the score. `scored_cv`: cv_hash of the CV it was made for. Only a 'new' job becomes 'scored': the user may have rejected or approved it
     while the AI was working."""
     with _connect() as conn:
         conn.execute(
             """UPDATE jobs
                SET match_score=?, notes=?, role_profile=COALESCE(?, role_profile),
-                   matched_keywords=?, missing_keywords=?,
+                   matched_keywords=?, missing_keywords=?, scored_cv=?,
                    status=CASE WHEN status='new' THEN 'scored' ELSE status END
                WHERE id=?""",
             (score, reason, role_profile,
              json.dumps(matched or [], ensure_ascii=False),
              json.dumps(missing or [], ensure_ascii=False),
-             job_id),
+             scored_cv, job_id),
         )
+
+
+def has_old_score(job: dict, cv: str) -> bool:
+    """True when the job was scored against another CV than the one with this cv_hash ("" = no CV)."""
+    return bool(cv and job.get("scored_cv")) and job["scored_cv"] != cv
+
+
+def get_old_scores(cv: str) -> list[dict]:
+    """Jobs still to decide on whose score belongs to another CV, best first."""
+    return [job for job in get_jobs_by_status("scored") if has_old_score(job, cv)]
+
+
+def keep_old_scores(cv: str) -> None:
+    """The user is fine with the scores as they are: count them as made for this CV."""
+    with _connect() as conn:
+        conn.execute("UPDATE jobs SET scored_cv=? WHERE status='scored'", (cv,))
 
 
 def job_keywords(job: dict) -> tuple[list[str], list[str]]:
@@ -690,6 +716,20 @@ def get_cv_path() -> str:
     if stored and os.path.isabs(stored):
         return stored
     return str(paths.DEFAULT_MASTER_CV)
+
+
+def read_cv() -> str:
+    """The text of the master CV, "" when there is none."""
+    try:
+        with open(get_cv_path(), encoding="utf-8") as f:
+            return f.read()
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
+def cv_hash(text: str) -> str:
+    """A short fingerprint, to notice that the CV was replaced."""
+    return hashlib.sha1(text.strip().encode("utf-8")).hexdigest()[:12]
 
 
 def get_enabled_languages() -> list[str]:
