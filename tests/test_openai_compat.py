@@ -70,7 +70,7 @@ def test_local_server_without_key_sends_no_auth_header(monkeypatch):
     with FakeOpenAIServer(key="") as srv:
         monkeypatch.setenv("OPENAI_COMPAT_BASE_URL", srv.url)
         monkeypatch.setenv("OPENAI_COMPAT_API_KEY", "")
-        monkeypatch.setenv("OPENAI_COMPAT_PRESET", "ollama")
+        monkeypatch.setenv("OPENAI_COMPAT_PRESET", "lmstudio")
         prov = llm.OpenAICompatibleProvider()
         assert prov.generate("hi", model="gpt-9") .startswith("Here you go")
 
@@ -316,3 +316,54 @@ def test_base_url_ignores_unusable_addresses(monkeypatch):
 def test_is_local_url():
     assert llm.is_local_url("http://localhost:1/v1") and llm.is_local_url("http://127.0.0.1/v1")
     assert not llm.is_local_url("http://192.168.0.5:1/v1") and not llm.is_local_url("https://localhost.evil.com/v1")
+
+
+# --- Ollama's own API ---------------------------------------------------------------
+
+@pytest.fixture
+def ollama(provider, monkeypatch):
+    """The provider set to Ollama, with its HTTP calls recorded and answered from a list."""
+    monkeypatch.setenv("OPENAI_COMPAT_PRESET", "ollama")
+    calls, answers = [], []
+
+    def request(method, path, payload=None, native=False):
+        calls.append((path, native, dict(payload)))
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(provider, "_request", request)
+    return provider, calls, answers
+
+
+def test_ollama_gets_room_for_the_whole_prompt_and_does_not_think(ollama):
+    provider, calls, answers = ollama
+    answers.append({"message": {"content": '{"score": 7}'}, "done_reason": "stop"})
+    assert provider.generate("hello", model="m:8b", want_json=True) == '{"score": 7}'
+    path, native, payload = calls[0]
+    assert path == "/api/chat" and native
+    assert payload["options"]["num_ctx"] == llm.OLLAMA_CONTEXT and payload["think"] is False
+    assert payload["format"] == "json" and payload["stream"] is False
+
+
+def test_ollama_model_without_a_thinking_switch_is_asked_again(ollama):
+    provider, calls, answers = ollama
+    answers += [llm.ProviderHTTPError(400, 'HTTP 400: "m" does not support thinking'),
+                {"message": {"content": "ok"}, "done_reason": "stop"}]
+    assert provider.generate("hello", model="m") == "ok"
+    assert "think" not in calls[1][2]
+
+
+def test_ollama_answer_that_was_cut_is_an_error(ollama):
+    provider, _, answers = ollama
+    answers.append({"message": {"content": "half a CV"}, "done_reason": "length"})
+    with pytest.raises(llm.LLMError, match="before its answer was complete"):
+        provider.generate("hello", model="m")
+
+
+def test_ollama_native_address_is_next_to_v1(server, monkeypatch, provider):
+    monkeypatch.setenv("OPENAI_COMPAT_PRESET", "ollama")
+    with pytest.raises(llm.LLMError):
+        provider.generate("hello", model="m")            # the fake server has no /api/chat
+    assert server.requests[-1]["path"] == "/api/chat"

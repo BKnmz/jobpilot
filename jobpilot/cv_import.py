@@ -92,12 +92,14 @@ _LINKEDIN = re.compile(r"(?:https?://)?(?:[a-z]{2,3}\.)?linkedin\.com/in/[^\s|,;
 # A phone number starts with + or 0, so that year ranges ("2018 - 2020") are not taken for one.
 _PHONE = re.compile(r"(?<![\w.])(?:\+|00|\(?0)[\d \t()./-]{6,20}\d")
 _NAME = re.compile(r"^[^\W\d_][\w.'\u2019-]*(?: [^\W\d_][\w.'\u2019-]*){1,3}$")
+_PLACE = re.compile(r"^[^\W\d_][^\d@|:/]{1,58}$")
 _NOT_A_NAME = {"curriculum", "vitae", "resume", "résumé", "lebenslauf", "özgeçmiş", "profile", "summary",
                "contact", "professional"}
 
 
 def guess_contact(text: str) -> dict:
-    """The contact details a CV states plainly: full_name, email, phone, linkedin_url (found ones only)."""
+    """The contact details a CV states plainly: full_name, location, email, phone, linkedin_url (found
+    ones only)."""
     lines = [ln.strip().lstrip("#").strip(" *_\t") for ln in (text or "").splitlines()]
     lines = [ln for ln in lines if ln]
     found = {}
@@ -105,11 +107,17 @@ def guess_contact(text: str) -> dict:
         found["email"] = match.group().rstrip(".")
     if match := _LINKEDIN.search(text or ""):
         found["linkedin_url"] = match.group().rstrip("./")
+    contact = next((ln for ln in lines[:8] if "|" in ln and _EMAIL.search(ln)), "")
+    place = contact.split("|")[0].split("(")[0].strip()        # "Madrid, Spain (EU Work Authorization)"
+    if _PLACE.match(place):
+        found["location"] = place
     for match in _PHONE.finditer(text or ""):
         if 8 <= sum(c.isdigit() for c in match.group()) <= 15:
             found["phone"] = match.group().strip()
             break
     for line in lines[:5]:
+        # "Alex Demo<tab>[Photo]" and "Alex Demo | Analyst": the name is the first part
+        line = re.split(r"\t|\||\[|\(| {3,}", line)[0].strip(" *_,")
         if _NAME.match(line) and not _NOT_A_NAME & set(line.lower().split()):
             found["full_name"] = line
             break

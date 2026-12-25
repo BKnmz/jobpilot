@@ -86,8 +86,10 @@ def test_roles_are_suggested_once_per_cv(fake_llm, master_cv):
 def test_contact_details_from_a_cv():
     found = cv_import.guess_contact("# Alex Demo\nBerlin | +49 151 000 0000 | alex@example.com | "
                                     "linkedin.com/in/alexdemo\nAnalyst, 2018 - 2024")
-    assert found == {"full_name": "Alex Demo", "email": "alex@example.com", "phone": "+49 151 000 0000",
+    assert found == {"full_name": "Alex Demo", "location": "Berlin", "email": "alex@example.com", "phone": "+49 151 000 0000",
                      "linkedin_url": "linkedin.com/in/alexdemo"}
+    assert cv_import.guess_contact("ALEX DEMO\t[Photo, optional]\nPlanner")["full_name"] == "ALEX DEMO"
+    assert cv_import.guess_contact("Alex Demo | Planner\nBerlin")["full_name"] == "Alex Demo"
     assert cv_import.guess_contact("Curriculum Vitae\nworked 2018 - 2024") == {}
 
 

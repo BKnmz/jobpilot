@@ -306,6 +306,11 @@ class ProviderHTTPError(RuntimeError):
         self.code = code
 
 
+# Room for the longest prompt (CV + job ad + rules) and the answer. The same for every call, because
+# Ollama loads the model again whenever it changes.
+OLLAMA_CONTEXT = 16384
+
+
 class OpenAICompatibleProvider(Provider):
     """Any server that speaks the OpenAI chat API: OpenAI, Mistral, Groq, DeepSeek, OpenRouter,
     Ollama, LM Studio and others. Plain REST through `requests`.
@@ -367,12 +372,15 @@ class OpenAICompatibleProvider(Provider):
             headers["Authorization"] = f"Bearer {key}"
         return headers
 
-    def _request(self, method: str, path: str, payload: dict | None = None) -> dict:
+    def _request(self, method: str, path: str, payload: dict | None = None, native: bool = False) -> dict:
+        """`native`: a path of Ollama's own API, which lives next to /v1."""
         import requests
 
         base = self.base_url()
         if not base:
             raise LLMError("No server address is set. Add it under Settings.")
+        if native:
+            base = base.removesuffix("/v1")
         try:
             response = requests.request(method, f"{base}{path}", headers=self._headers(),
                                         json=payload, timeout=self.timeout)
@@ -462,9 +470,34 @@ class OpenAICompatibleProvider(Provider):
         except (KeyError, IndexError, TypeError, AttributeError):
             raise LLMError(f"{model} returned an answer JobPilot cannot read.") from None
 
+    def _ollama(self, messages: list[dict], model: str, want_json: bool, max_tokens: int | None) -> str:
+        """Ollama's own API. Its /v1 address cannot set the context size, and with a small one Ollama
+        silently drops the start of a long prompt. Thinking is off: it takes minutes on a normal PC."""
+        options: dict = {"num_ctx": OLLAMA_CONTEXT}
+        if max_tokens:
+            options["num_predict"] = max_tokens
+        payload: dict = {"model": model, "messages": messages, "stream": False, "think": False, "options": options}
+        if want_json:
+            payload["format"] = "json"
+        try:
+            data = self._request("POST", "/api/chat", payload, native=True)
+        except ProviderHTTPError as exc:
+            if exc.code != 400 or "think" not in str(exc).lower():
+                raise
+            payload.pop("think")                          # this model has no such switch
+            data = self._request("POST", "/api/chat", payload, native=True)
+        text = ((data.get("message") or {}).get("content") or "").strip()
+        if data.get("done_reason") == "length":
+            raise LLMError(f"{model} stopped before its answer was complete. Use a shorter CV or another model.")
+        if not text:
+            raise LLMError(f"{model} returned an empty answer.")
+        return text
+
     def generate(self, prompt, *, model, system=None, want_json=False, max_tokens=None) -> str:
         messages = ([{"role": "system", "content": system}] if system else []) + \
                    [{"role": "user", "content": prompt}]
+        if self.preset_key() == "ollama":
+            return self._ollama(messages, model, want_json, max_tokens)
         payload: dict = {"model": model, "messages": messages}
         if max_tokens:
             payload["max_tokens"] = max_tokens
