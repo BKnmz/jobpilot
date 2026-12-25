@@ -125,9 +125,53 @@ def guess_contact(text: str) -> dict:
     return found
 
 
-def fill_empty_contact(text: str) -> None:
-    """Take contact details from the CV for the fields that are still empty. Never overwrites."""
-    current = db.get_profile()
-    new = {key: value for key, value in guess_contact(text).items() if not current.get(key)}
-    if new:
-        db.set_profile_fields(new)
+def _other_person(current: dict, new: dict) -> bool:
+    """The CV belongs to somebody else than the saved details: no word of the name and not the email match."""
+    names = [set((d.get("full_name") or "").casefold().split()) for d in (current, new)]
+    emails = [(d.get("email") or "").casefold() for d in (current, new)]
+    return all(names) and all(emails) and not names[0] & names[1] and emails[0] != emails[1]
+
+
+def update_contact(text: str, old_text: str = "") -> None:
+    """Take the contact details from a new CV.
+
+    Details that came from the old CV are replaced. What the user typed stays, unless the new CV is
+    another person's: then nothing old is kept, so that a CV never mixes two people."""
+    current, new, old = db.get_profile(), guess_contact(text), guess_contact(old_text)
+    if _other_person(current, new):
+        db.set_profile_fields({**dict.fromkeys(current, ""), **new})
+        return
+    db.set_profile_fields({key: value for key, value in new.items()
+                           if (current.get(key) or "").casefold() in ("", old.get(key, "").casefold())})
+
+
+def _current_text() -> str:
+    try:
+        return Path(db.get_cv_path()).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
+def use_cv(text: str, file_name: str) -> None:
+    """Make an uploaded CV the one in use: file, shown name and contact details."""
+    old = _current_text()
+    save_master_cv(text)
+    db.set_setting("cv_file_name", file_name)
+    update_contact(text, old)
+
+
+def use_cv_file(path: str) -> None:
+    """Use a text CV that stays where it is; an empty path goes back to the CV in the data folder.
+    Raises CVImportError when the file cannot be used."""
+    path = path.strip().strip('"')                     # "Copy as path" in Windows adds the quotes
+    old = _current_text()
+    if path:
+        file = Path(path)
+        if not file.is_absolute() or not file.is_file():
+            raise CVImportError(t("There is no file at {path}. Give the full path.", path=path))
+        if file.suffix.lower() not in (".md", ".txt"):
+            raise CVImportError(t("Only .md and .txt files can be used in place. Upload other files instead."))
+        extract_text(file.name, file.read_bytes())     # readable and not empty
+    db.set_setting("master_cv_path", path)
+    db.set_setting("cv_file_name", Path(path).name if path else "")
+    update_contact(_current_text(), old)

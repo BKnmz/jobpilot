@@ -93,14 +93,32 @@ def read_cv() -> str:
 
 
 def needs_suggestion() -> bool:
-    """True when the user has no job title of their own and this CV was not used for suggestions yet."""
-    return not real_roles() and db.get_setting("roles_suggested_for") != cv_hash(read_cv())
+    """True when this CV was not used for suggestions yet and there is nothing of the user's to lose:
+    no job title, or exactly the ones suggested from the CV before."""
+    if db.get_setting("roles_suggested_for") == cv_hash(read_cv()):
+        return False
+    return {r["name"].casefold() for r in real_roles()} in (set(), _suggested())
+
+
+def titles_from_other_cv() -> bool:
+    """True when the CV was replaced and the user has not looked at their own job titles since."""
+    before = db.get_setting("roles_suggested_for")
+    return bool(before and real_roles()) and before != cv_hash(read_cv())
+
+
+def keep_titles() -> None:
+    """The user has checked the job titles for the CV in use."""
+    db.set_setting("roles_suggested_for", cv_hash(read_cv()))
 
 
 def suggest_roles() -> None:
-    """Let the AI propose job titles from the CV and save them. Raises when the AI call fails."""
+    """Let the AI propose job titles from the CV and save them. They replace earlier suggestions; titles
+    the user typed stay. Raises when the AI call fails, and then changes nothing."""
     text = read_cv()
     suggestions = llm.suggest_role_profiles(text)
+    for role in real_roles():
+        if role["name"].casefold() in _suggested():
+            db.set_role_profile_active(role["id"], False)
     existing = {p["name"].casefold(): p for p in db.get_role_profiles(active_only=False)}
     for item in suggestions:
         old = existing.get(item["name"].casefold())
@@ -114,13 +132,17 @@ def suggest_roles() -> None:
     sync_searches()
 
 
+def _suggested() -> set[str]:
+    """The job titles the AI suggested last, in lower case."""
+    try:
+        return {str(s).casefold() for s in json.loads(db.get_setting("suggested_titles") or "[]")}
+    except ValueError:
+        return set()
+
+
 def shows_suggestions(roles: list[str]) -> bool:
     """True while one of the job titles is one the AI suggested."""
-    try:
-        suggested = json.loads(db.get_setting("suggested_titles") or "[]")
-    except ValueError:
-        return False
-    return bool({r.casefold() for r in roles} & {str(s).casefold() for s in suggested})
+    return bool({r.casefold() for r in roles} & _suggested())
 
 
 def data_notice(provider: llm.Provider) -> str:

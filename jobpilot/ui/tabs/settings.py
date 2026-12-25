@@ -4,7 +4,7 @@ from urllib.parse import urlparse
 
 import streamlit as st
 
-from ... import cv_import, db, languages, launcher, llm, paths
+from ... import cv_import, db, home_logic, languages, launcher, llm, paths
 from .. import common
 from ..common import cv_is_unchanged_sample, flash, forget, heading, intro, kept, show_flash
 
@@ -185,9 +185,17 @@ def _contact_section() -> None:
                                      value=current.get(field, ""), placeholder=placeholder)
         if st.button("💾 Save contact details", key="save_contact", width="stretch"):
             db.set_profile_fields(values)
-            forget(*(f"contact_{field}" for field in _CONTACT_LABELS))
+            common.forget_contact()
             flash("Saved.", "settings")
             st.rerun()
+        found = cv_import.guess_contact(home_logic.read_cv()) if not cv_is_unchanged_sample(db.get_cv_path()) else {}
+        if any(current.get(field) != value for field, value in found.items()):
+            if st.button("Take them from my CV", key="contact_from_cv", width="stretch",
+                         help="Replaces the fields above with what your CV says: " + ", ".join(found.values())):
+                db.set_profile_fields(found)
+                common.forget_contact()
+                flash("Contact details taken from your CV.", "settings")
+                st.rerun()
 
 
 def _import_cv(uploaded) -> None:
@@ -197,7 +205,8 @@ def _import_cv(uploaded) -> None:
     except cv_import.CVImportError as exc:
         st.error(str(exc))
         return
-    cv_import.save_master_cv(text)
+    cv_import.use_cv(text, uploaded.name)
+    common.forget_contact()
     st.session_state["cv_upload_n"] = st.session_state.get("cv_upload_n", 0) + 1
     flash(f"Your CV is saved ({len(text.split())} words read from {uploaded.name}).",
           "settings")
@@ -225,8 +234,13 @@ def _cv_section() -> None:
                                      placeholder=r"e.g. C:\Users\you\Documents\my_cv.md",
                                      help="A markdown file. Leave blank to use the CV in your data folder.")
             if st.button("💾 Save path", key="save_cv_path", width="stretch"):
-                db.set_setting("master_cv_path", new_path.strip())
+                try:
+                    cv_import.use_cv_file(new_path)
+                except cv_import.CVImportError as exc:
+                    st.error(str(exc))
+                    return
                 forget("cv_path_input")
+                common.forget_contact()
                 flash("Path saved.", "settings")
                 st.rerun()
 

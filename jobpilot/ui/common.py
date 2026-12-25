@@ -64,6 +64,11 @@ def forget(*keys: str) -> None:
         st.session_state.pop(_KEEP + key, None)
 
 
+def forget_contact() -> None:
+    """Drop what the contact form in Settings still shows, after a new CV changed the details."""
+    forget(*(f"contact_{field}" for field in db.CONTACT_FIELDS))
+
+
 def intro(text: str) -> None:
     """The one plain sentence at the top of a step page: what to do here."""
     st.markdown(f'<p class="page-intro">{esc(text)}</p>', unsafe_allow_html=True)

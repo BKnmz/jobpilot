@@ -130,7 +130,7 @@
     .section-sub { font-size: 1.05rem; color: var(--muted); max-width: 580px; margin-bottom: 52px; }
 
     /* ── HOW IT WORKS ── */
-    .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 24px; }
+    .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 24px; }
     .step-card {
       background: var(--white); border: 1px solid var(--border);
       border-radius: 14px; padding: 28px 24px;
@@ -242,7 +242,7 @@
 <nav>
   <div class="nav-brand"><img src="logo.png" alt="" width="30" height="30" style="border-radius:7px"> JobPilot</div>
   <div class="nav-links">
-    <a href="#how-it-works">How it works</a>
+    <a href="#how-it-works">How to</a>
     <a href="#features">Features</a>
     <a href="#install">Install</a>
     <a href="https://github.com/BKnmz/jobpilot" class="btn-nav">⭐ GitHub</a>
@@ -278,77 +278,81 @@
   <div class="stat"><div class="stat-val">3</div><div class="stat-lbl">CV languages (EN · DE · TR)</div></div>
 </div>
 
-<!-- HOW IT WORKS -->
+<!-- HOW TO: the app links here (jobpilot/links.py HOW_TO_URL) -->
 <section id="how-it-works">
   <div class="container">
-    <div class="section-label">How it works</div>
-    <h2>From job listing to tailored CV<br/>in minutes</h2>
-    <p class="section-sub">A simple 5-step pipeline with human approval at every stage. Nothing is submitted automatically.</p>
+    <div class="section-label">How to</div>
+    <h2>Six steps from your CV<br/>to a sent application</h2>
+    <p class="section-sub">Everything is on one page. Point at any button to see what it does.</p>
 
-    <!-- Pipeline visual -->
     <div class="pipeline">
       <div class="pipe-step">
+        <div class="ps-icon">👤</div>
+        <div class="ps-name">You</div>
+        <div class="ps-sub">Your CV</div>
+      </div>
+      <div class="pipe-arrow">›</div>
+      <div class="pipe-step">
+        <div class="ps-icon">📍</div>
+        <div class="ps-name">Looking for</div>
+        <div class="ps-sub">Job and place</div>
+      </div>
+      <div class="pipe-arrow">›</div>
+      <div class="pipe-step">
         <div class="ps-icon">🔍</div>
-        <div class="ps-name">Search</div>
-        <div class="ps-sub">Add your URLs</div>
-      </div>
-      <div class="pipe-arrow">›</div>
-      <div class="pipe-step">
-        <div class="ps-icon">🌐</div>
-        <div class="ps-name">Scrape</div>
-        <div class="ps-sub">Auto-collect jobs</div>
-      </div>
-      <div class="pipe-arrow">›</div>
-      <div class="pipe-step">
-        <div class="ps-icon">🤖</div>
-        <div class="ps-name">Score</div>
-        <div class="ps-sub">AI rates 1–10</div>
+        <div class="ps-name">Find jobs</div>
+        <div class="ps-sub">One button</div>
       </div>
       <div class="pipe-arrow">›</div>
       <div class="pipe-step">
         <div class="ps-icon">✅</div>
-        <div class="ps-name">Review</div>
-        <div class="ps-sub">You approve</div>
+        <div class="ps-name">Choose</div>
+        <div class="ps-sub">You decide</div>
       </div>
       <div class="pipe-arrow">›</div>
       <div class="pipe-step">
         <div class="ps-icon">📄</div>
         <div class="ps-name">CV</div>
-        <div class="ps-sub">AI tailors it</div>
+        <div class="ps-sub">One per job</div>
       </div>
       <div class="pipe-arrow">›</div>
       <div class="pipe-step">
         <div class="ps-icon">📤</div>
         <div class="ps-name">Apply</div>
-        <div class="ps-sub">You hit submit</div>
+        <div class="ps-sub">You send it</div>
       </div>
     </div>
 
     <div class="steps">
       <div class="step-card" data-step="1">
-        <div class="step-icon">🔍</div>
-        <h3>Add Your Search URLs</h3>
-        <p>Paste your LinkedIn or Stepstone search URLs with your filters already set. Tag each with a role profile and language.</p>
+        <div class="step-icon">👤</div>
+        <h3>Drop in your CV</h3>
+        <p>Word, PDF or text. Paste a free Google Gemini key, or use an AI on your own computer. Your name, email and phone are read from the CV. Later, <strong>Change</strong> swaps the CV and the details with it.</p>
       </div>
       <div class="step-card" data-step="2">
-        <div class="step-icon">🌐</div>
-        <h3>Scrape in One Click</h3>
-        <p>JobPilot opens Edge with your search tabs. Click Scrape — it collects all job listings, skipping ones you've already seen.</p>
+        <div class="step-icon">📍</div>
+        <h3>Say the job and the place</h3>
+        <p>JobPilot suggests job titles from your CV. Remove what does not fit, add your own, and type a city or a country. It then picks the job sites for that country, such as LinkedIn, Indeed, StepStone, InfoJobs or Kariyer.net.</p>
       </div>
       <div class="step-card" data-step="3">
-        <div class="step-icon">🤖</div>
-        <h3>AI Scores Every Job</h3>
-        <p>Gemini reads each job description against your CV and rates match 1–10. It also detects which role profile fits best.</p>
+        <div class="step-icon">🔍</div>
+        <h3>Click Find jobs</h3>
+        <p>A browser window opens and JobPilot reads the best matches. If a site asks you to log in or to confirm you are human, do that in the window and click <strong>Continue</strong>. Each job gets a score from 1 to 10 and a short reason.</p>
       </div>
       <div class="step-card" data-step="4">
         <div class="step-icon">✅</div>
-        <h3>You Approve or Reject</h3>
-        <p>Review scored jobs in the dashboard. Approve the ones worth applying for. Reject the rest with one click.</p>
+        <h3>Choose</h3>
+        <p><strong>Create CV</strong> for the jobs you like, <strong>Not for me</strong> for the rest. Found a job somewhere else? Paste its link or text under <strong>Add a job yourself</strong>.</p>
       </div>
       <div class="step-card" data-step="5">
         <div class="step-icon">📄</div>
-        <h3>AI Tailors Your CV</h3>
-        <p>For each approved job, Gemini rewrites your summary and reorders bullets to mirror the job description keywords.</p>
+        <h3>Check your CV</h3>
+        <p>A Word file for that job, in the language of the ad: English, German, Turkish or Spanish. Read it before you use it, above all the numbers and dates. AI makes mistakes.</p>
+      </div>
+      <div class="step-card" data-step="6">
+        <div class="step-icon">📤</div>
+        <h3>Send it yourself</h3>
+        <p>JobPilot never sends an application. Apply on the job site, then click <strong>I applied</strong>. <strong>My applications</strong> keeps the status, your notes and the follow-up date, and exports them to Excel.</p>
       </div>
     </div>
   </div>

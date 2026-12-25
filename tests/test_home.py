@@ -93,11 +93,58 @@ def test_contact_details_from_a_cv():
     assert cv_import.guess_contact("Curriculum Vitae\nworked 2018 - 2024") == {}
 
 
-def test_contact_details_never_overwrite_what_the_user_entered():
-    db.set_profile_fields({"email": "mine@example.com"})
-    cv_import.fill_empty_contact("Alex Demo\nother@example.com\n+49 151 000 0000")
+ALEX = "# Alex Demo\nBerlin | +49 151 000 0000 | alex@example.com | linkedin.com/in/alexdemo\nPlanner"
+ROBIN = "# Robin Sample\nMadrid, Spain | +34 600 000 000 | robin@example.com\nAnalyst"
+
+
+def test_a_new_cv_brings_its_own_contact_details():
+    cv_import.use_cv(ALEX, "alex.docx")
+    assert db.get_profile()["full_name"] == "Alex Demo"
+    cv_import.use_cv(ALEX.replace("+49 151 000 0000", "+49 151 111 1111"), "alex2.docx")
+    assert db.get_profile()["phone"] == "+49 151 111 1111"
+
+
+def test_a_new_cv_keeps_the_contact_details_the_user_typed():
+    cv_import.use_cv(ALEX, "alex.docx")
+    db.set_profile_fields({"email": "mine@example.com", "website": "alex.example.com"})
+    cv_import.use_cv(ALEX.replace("Berlin", "Hamburg"), "alex2.docx")
     profile = db.get_profile()
-    assert profile["email"] == "mine@example.com" and profile["phone"] == "+49 151 000 0000"
+    assert (profile["email"], profile["website"], profile["location"]) == ("mine@example.com", "alex.example.com", "Hamburg")
+
+
+def test_contact_details_of_two_people_are_never_mixed():
+    db.set_profile_fields({"full_name": "Alex Demo", "email": "typed@example.com", "website": "alex.example.com",
+                           "linkedin_url": "linkedin.com/in/alexdemo"})
+    cv_import.use_cv(ROBIN, "robin.docx")
+    assert db.get_profile() == {"full_name": "Robin Sample", "email": "robin@example.com", "phone": "+34 600 000 000",
+                                "location": "Madrid, Spain", "linkedin_url": "", "website": ""}
+
+
+def test_a_cv_file_in_another_folder(tmp_path):
+    file = tmp_path / "robin.md"
+    file.write_text(ROBIN, encoding="utf-8")
+    cv_import.use_cv_file(f'"{file}"')                    # as Windows "Copy as path" gives it
+    assert db.get_cv_path() == str(file) and db.get_profile()["full_name"] == "Robin Sample"
+    for bad in (str(tmp_path / "missing.md"), "robin.md", str(tmp_path)):
+        with pytest.raises(cv_import.CVImportError):
+            cv_import.use_cv_file(bad)
+    assert db.get_cv_path() == str(file)
+
+
+def test_suggested_titles_follow_the_cv_but_typed_ones_stay(fake_llm, master_cv):
+    fake_llm.answers += ['{"profiles": [{"name": "Planner"}, {"name": "Buyer"}]}', '{"profiles": [{"name": "Analyst"}]}',
+                         '{"profiles": [{"name": "Controller"}]}']
+    home_logic.suggest_roles()
+    cv_import.use_cv(ROBIN, "robin.docx")
+    assert home_logic.needs_suggestion()                  # only suggestions there: replaced without a question
+    home_logic.suggest_roles()
+    assert [r["name"] for r in home_logic.real_roles()] == ["Analyst"]
+    home_logic.set_roles(["Analyst", "Teacher"])
+    cv_import.use_cv(ALEX, "alex.docx")
+    assert not home_logic.needs_suggestion() and home_logic.titles_from_other_cv()
+    home_logic.suggest_roles()                            # the user clicked "Suggest from my CV"
+    assert {r["name"] for r in home_logic.real_roles()} == {"Teacher", "Controller"}
+    assert not home_logic.titles_from_other_cv()
 
 
 CONTROLS = {"button", "download_button", "link_button", "text_input", "text_area", "selectbox", "multiselect",

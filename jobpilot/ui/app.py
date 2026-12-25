@@ -29,6 +29,8 @@ def _top_line(pages: dict) -> None:
             if links.SUPPORT_URL and not plugins.loaded:
                 st.link_button(t("Buy me a coffee"), links.SUPPORT_URL, type="tertiary", icon=":material/coffee:",
                                help=t("JobPilot is free. A coffee helps keep it that way."))
+            st.link_button(t("How to"), links.HOW_TO_URL, type="tertiary", icon=":material/help:",
+                           help=t("Opens a short guide on the JobPilot website."))
             st.page_link(pages["settings"], label=t("Settings"), icon=":material/settings:", width="content",
                          help=t("Change the AI, contact details, CV languages and search links, or delete data."))
             st.button(t("Quit"), key="quit_jobpilot", type="tertiary", icon=":material/power_settings_new:",

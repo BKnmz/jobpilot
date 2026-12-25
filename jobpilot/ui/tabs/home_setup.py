@@ -38,9 +38,15 @@ def _folded(title: str, summary: str, edit_key: str, note: str = "") -> None:
                   help=t(_CHANGE_HELP[edit_key]))
 
 
-def _done_button(edit_key: str) -> None:
-    if st.session_state.get(edit_key):
-        st.button(t("Done"), key=f"done_{edit_key}", on_click=_set, args=(edit_key, False),
+def _done(edit_key: str) -> None:
+    _set(edit_key, False)
+    if edit_key == "edit_looking":
+        home_logic.keep_titles()
+
+
+def _done_button(edit_key: str, always: bool = False) -> None:
+    if always or st.session_state.get(edit_key):
+        st.button(t("Done"), key=f"done_{edit_key}", on_click=_done, args=(edit_key,),
                   help=t("Folds this section again. Your changes are already saved."))
 
 
@@ -95,10 +101,16 @@ def _import(uploaded) -> None:
         if text.strip() == paths.SAMPLE_CV.read_text(encoding="utf-8").strip():
             st.session_state["cv_error"] = t("That is the example CV. Drop in your own.")
         else:
-            cv_import.save_master_cv(text)
-            cv_import.fill_empty_contact(text)
-            db.set_setting("cv_file_name", uploaded.name)
+            cv_import.use_cv(text, uploaded.name)
+            common.forget_contact()
             st.session_state.pop("cv_error", None)
+
+
+def _contact_note() -> str:
+    """Whose details the CVs will carry, so that a wrong name is noticed here and not by a recruiter."""
+    contact = db.get_profile()
+    shown = ", ".join(filter(None, (contact.get("full_name"), contact.get("email"))))
+    return t("On your CVs: {contact}", contact=md_escape(shown)) if shown else ""
 
 
 def _cv_part() -> None:
@@ -108,6 +120,8 @@ def _cv_part() -> None:
         db.set_setting("data_notice_seen", llm.active_provider().name)
     if cv_ready():
         st.markdown(f":green[:material/check:] CV: {md_escape(home_logic.cv_display_name(db.get_cv_path()))}")
+        if note := _contact_note():
+            st.caption(note)
     number = st.session_state.get("home_cv_n", 0)
     label = t("Replace your CV") if cv_ready() else t("Your CV (Word, PDF or text)")
     uploaded = st.file_uploader(label, type=list(cv_import.SUPPORTED), key=f"home_cv_{number}",
@@ -126,7 +140,7 @@ def you_section() -> None:
         complete = False              # job titles are only suggested once the user saw where the CV goes
     if complete and not st.session_state.get("edit_you"):
         name = md_escape(home_logic.cv_display_name(db.get_cv_path()))
-        _folded(t("You"), f"CV: {name}", "edit_you")
+        _folded(t("You"), f"CV: {name}", "edit_you", _contact_note())
         return
     with st.container(border=True):
         st.markdown(t("**You**"))
@@ -139,6 +153,7 @@ def you_section() -> None:
 
 def _save_roles() -> None:
     home_logic.set_roles(st.session_state["home_roles"])
+    home_logic.keep_titles()
 
 
 def _save_place() -> None:
@@ -161,9 +176,16 @@ def _needs_country(place: str) -> bool:
     return not parsed.country and not parsed.remote
 
 
+def _ask_suggestion() -> None:
+    st.session_state.pop("suggest_failed", None)
+    st.session_state["suggest_now"] = True
+
+
 def _suggest() -> None:
-    """Once per CV: job titles from the CV, so the user does not start with an empty box."""
-    if not (ai_ready() and cv_ready() and _notice_seen()) or not home_logic.needs_suggestion():
+    """Job titles from the CV: once per CV on its own, so the user does not start with an empty box, and
+    whenever the user asks for it."""
+    asked = st.session_state.pop("suggest_now", False)
+    if not (ai_ready() and cv_ready() and _notice_seen()) or not (asked or home_logic.needs_suggestion()):
         return
     digest = home_logic.cv_hash(home_logic.read_cv())
     if st.session_state.get("suggest_failed", ("",))[0] == digest:
@@ -171,6 +193,7 @@ def _suggest() -> None:
     try:
         with st.spinner(t("Reading your CV to suggest job titles...")):
             home_logic.suggest_roles()
+        st.session_state["edit_looking"] = True       # stays open, so that the user checks them
     except Exception as exc:
         st.session_state["suggest_failed"] = (digest, llm.redact(str(exc), llm.active_provider())[:200])
 
@@ -189,24 +212,32 @@ def looking_section() -> None:
     roles = [p["name"] for p in home_logic.real_roles()]
     place = db.get_setting("search_place")
     asks_country = _needs_country(place) and not db.get_setting("search_country")
-    if roles and place and not asks_country and not st.session_state.get("edit_looking"):
+    new_cv = home_logic.titles_from_other_cv()
+    failed = st.session_state.get("suggest_failed")
+    if roles and place and not (asks_country or new_cv or failed or st.session_state.get("edit_looking")):
         _folded(t("Looking for"), md_escape(t("{jobs} in {place}", jobs=", ".join(roles), place=place)), "edit_looking", _sites_line())
         return
     with st.container(border=True):
         st.markdown(t("**Looking for**"))
-        if st.session_state.get("suggest_failed"):
+        if failed:
             st.warning(t("Job titles could not be suggested: {error} Type them yourself, or try again.",
-                         error=st.session_state["suggest_failed"][1]))
-            st.button(t("Try again"), key="suggest_again", on_click=st.session_state.pop, args=("suggest_failed",),
+                         error=failed[1]))
+            st.button(t("Try again"), key="suggest_again", on_click=_ask_suggestion,
                       help=t("Asks the AI again for job titles that fit your CV."))
         known = [p["name"] for p in db.get_role_profiles(active_only=False)
                  if p["name"] != paths.SAMPLE_PROFILE_NAME]
         st.session_state["home_roles"] = roles
-        if home_logic.shows_suggestions(roles):
+        if new_cv:
+            st.info(t("You have a new CV. Do these job titles still fit?"))
+        elif home_logic.shows_suggestions(roles):
             st.caption(t("Suggested from your CV. Remove what does not fit, or add your own."))
         st.multiselect(t("Job titles"), known, key="home_roles", accept_new_options=True, on_change=_save_roles,
                        placeholder=t("Type a job title and press Enter"),
                        help=t("JobPilot searches for each of these titles. Fewer titles are faster."))
+        if roles and not failed and ai_ready() and cv_ready():
+            st.button(t("Suggest from my CV"), key="suggest_titles", icon=":material/auto_awesome:",
+                      on_click=_ask_suggestion,
+                      help=t("The AI reads your CV and suggests up to 3 job titles. Titles you typed stay."))
         if "home_place" not in st.session_state:
             st.session_state["home_place"] = place
         st.text_input(t("City or country"), key="home_place", on_change=_save_place,
@@ -220,4 +251,4 @@ def looking_section() -> None:
                          placeholder=t("Choose a country"), help=t("Decides which job sites are searched."))
         if line := _sites_line():
             st.caption(line)
-        _done_button("edit_looking")
+        _done_button("edit_looking", always=new_cv)
