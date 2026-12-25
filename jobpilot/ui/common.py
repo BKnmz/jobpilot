@@ -169,7 +169,8 @@ def esc(value) -> str:
 
 
 def heading(text: str) -> None:
-    st.markdown(f'<p class="section-heading">{esc(text)}</p>', unsafe_allow_html=True)
+    """The title of an add-on page."""
+    st.header(md_escape(text))
 
 
 def link(url: str, label: str) -> None:

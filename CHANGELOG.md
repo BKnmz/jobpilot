@@ -5,44 +5,51 @@ All notable changes to JobPilot. The format follows [Keep a Changelog](https://k
 ## [Unreleased] – 0.3.0
 
 ### Added
-- **Windows installer** (`JobPilot-Setup-<version>.exe`): no Python or GitHub needed, per-user install without admin rights, desktop and Start menu shortcut. Data lives in `Documents\JobPilot` and is kept on uninstall.
-- **Steps as pages**: 1 Setup, 2 Searches, 3 Scrape, 4 Review & Score, 5 Approved & Applied, Stats, with a stepper that shows what is done and "Next step" buttons.
-- **Top bar** with "Buy me a coffee" and "Quit JobPilot" (also stops running pipeline steps).
-- **Choose your AI**: an OpenAI-compatible provider next to Gemini – OpenAI, Mistral, Groq, DeepSeek, OpenRouter, Ollama, LM Studio or any custom server. "Test my AI key" checks the selected models.
-- **Faster LinkedIn scraping**: a list pass reads all result cards in seconds, a keyword pre-rank picks the best, and only the top N (default 15) are opened. Time estimate, live progress, Stop button, "read next N", past-week filter.
-- **More job sites**: Indeed, InfoJobs and Kariyer.net next to LinkedIn and StepStone, read with the same list pass and pre-rank. Any other job page can be added from an open browser tab (you tick at most 5; mail, bank and account pages are never offered) or by pasting a link or the job text; the AI extracts title, company, location and description. A login, captcha or "access denied" page stops that site for the run.
-- **Application tracker**: statuses applied, interview, offer, declined, withdrawn with dates; follow-up reminders (default 7 days); funnel on the Stats page.
-- **Manage data**: delete rejected jobs, delete all jobs, start over; deleting a search can delete the jobs it found.
-- **CV upload** (.docx, .pdf, .md, .txt), visible delete for role profiles, one sample role profile on a fresh install, Spanish CVs.
-- "Open folder" buttons for generated CVs and the data folder.
-- `python -m jobpilot` starts the app and opens the browser.
+- **One main page** with four sections: You, Looking for, Jobs, My applications. Finished sections fold to one line. Settings has its own page, and every button and field explains itself when you point at it.
+- **Find jobs**: one button opens the job sites, reads the best 15 new jobs and scores them while others are still being read. "Stop" keeps finished work, "Read more" reads the next ones. When a site asks for a login or a security check, the page says so and "Continue" goes on afterwards.
+- **Searches without links**: made from your job titles and the place, for the past week. LinkedIn everywhere, StepStone in Germany, InfoJobs in Spain, Kariyer.net for cities in Turkey. Own search links, Indeed included, go under Settings.
+- **App in English, German, Turkish and Spanish.**
+- **CV upload** (.docx, .pdf, .md, .txt). Contact details come from the CV, and the AI suggests job titles from it. A new CV brings its own details and titles; what you typed yourself stays, unless the CV is another person's.
+- **My applications**: statuses applied, interview, offer, declined and withdrawn with dates and notes, editable in a table; follow-up reminders (7 days by default); Excel export; statistics.
+- **Choose your AI**: OpenAI, Mistral, Groq, DeepSeek, OpenRouter, Ollama, LM Studio or any OpenAI-compatible server next to Gemini. "Test my AI key" checks the selected models. The page says where your CV is sent.
+- **Local AI with Ollama** through its own API, with enough room for a full CV and job ad.
+- **More job sites**: Indeed, InfoJobs and Kariyer.net next to LinkedIn and StepStone. Any other job can be added from an open browser tab (you tick at most 5; mail, bank and account pages are never offered) or by pasting a link or the text.
+- **Windows installer** (`JobPilot-Setup-<version>.exe`): no Python or GitHub needed, per-user install without admin rights. Data lives in `Documents\JobPilot` and is kept on uninstall.
+- **Your data**: delete the jobs marked "Not for me", delete all jobs, or start over; deleting a search can delete the jobs it found.
+- Spanish CVs, "Open folder" buttons, a "How to" guide on the website, and `python -m jobpilot` to start the app.
+- `python -m jobpilot.pipeline.find` runs a whole search on the command line.
 - Privacy scan (`tools/privacy_scan.py`) for the repository and the installer build.
 
 ### Changed
-- New JobPilot logo and colours.
+- Streamlit 1.67 or newer is required. After an update from source, run `pip install -r requirements.txt` again.
+- New JobPilot logo and colours. The app loads no fonts from Google any more.
 - CV .docx look: Calibri, centred name, uppercase headings with a rule, right-aligned dates, real bullets, A4 with 0.5" margins.
+- The name of a CV file contains the number of the job, so two jobs with the same title at one company keep their own CVs.
 - Recommended models per task (scoring: a small, cheap model; writing: a larger one), with one automatic fallback when a model is gone or out of quota.
 
 ### Fixed
 - The command-line form filler (`python -m jobpilot.apply`) no longer clicks Submit. You submit in the browser yourself, and a job is marked as applied only after you confirm it.
-- LinkedIn's new job search page (`/jobs/search-results/`) returned 0 jobs; job descriptions were empty after a LinkedIn layout change.
-- Scraping stops at the first login, security check, CAPTCHA or rate limit instead of continuing.
+- CVs keep every section, grade and credit of the source CV.
+- LinkedIn's new job search page returned 0 jobs; job descriptions were empty after a layout change. Without a login, LinkedIn shows jobs from the wrong country: JobPilot now asks you to log in.
+- Reading stops at the first login, security check, CAPTCHA or rate limit instead of continuing.
 - Role profiles are no longer created from leftover settings of old installs.
 
 ### Removed
 - `run.bat` (use the installer, or `python -m jobpilot` for development).
+- The numbered pages of earlier versions. Existing databases open unchanged.
 
 ### Add-on API changes
 For authors of add-ons (entry point group `jobpilot.plugins`):
-- Add-on tabs registered with `plugins.register_tab` are now pages in the top menu, placed before Stats. Only the open page runs; keep cross-page state in `st.session_state`. Page URLs are `/addon-<slug of label>`.
-- Page labels changed: "Settings" is now "1 Setup"; the others are numbered as listed above. Tests that click tabs by label need the new names.
-- Per-job actions (`plugins.register_job_action`) still get `render(job)`; `job` is the full `jobs` row including `cv_path` (relative to the data folder – use `paths.resolve()`), `status`, `follow_up_on`, `search_id`.
-- Change job status only with `db.set_status(job_id, status)`; it records the event, validates the move and sets the follow-up date. Do not write `jobs.status` with SQL.
-- New job status `listed`: scraped from a result list but not read yet (empty `jd_text`). Filter it out of any query that needs a description.
+- Pages registered with `plugins.register_tab` appear as links in the top line, with a "Back" button. Only the open page runs; keep cross-page state in `st.session_state`. Page URLs are `/addon-<slug of label>`.
+- Per-job actions (`plugins.register_job_action`) are shown under "Ready to send" in My applications. They still get `render(job)`; `job` is the full `jobs` row including `cv_path` (relative to the data folder: use `paths.resolve()`), `status`, `follow_up_on`, `search_id`.
+- Change a job's status only with `db.set_status(job_id, status)`; it records the event, validates the move and sets the follow-up date. Do not write `jobs.status` with SQL.
+- New job status `listed`: found in a result list but not read yet (empty `jd_text`). Filter it out of any query that needs a description.
+- `ui.common` lost `intro`, `STEPS`, `step_states`, `setup_status` and the time estimates. `heading` stays.
+- App texts go through `i18n.t()`; a text without a translation is shown in English, so add-ons keep working.
 - Section headings in generated .docx files are literal uppercase text.
 - `jobpilot.linkedin` moved to `jobpilot.portals.linkedin`; the old name still works (same module object).
 - The sample CV moved to `jobpilot/sample_cv.md` (`paths.SAMPLE_CV`).
-- The Provider interface for AI providers is unchanged; Setup lists every registered provider and shows the active one's settings.
+- The Provider interface for AI providers is unchanged; Settings lists every registered provider.
 
 ## [0.2.0] – 2026-11-21
 - Restructure into the `jobpilot` package with configurable role profiles, models and languages (en, de, tr); add-on support; browser tests; career-neutral examples.

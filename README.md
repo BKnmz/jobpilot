@@ -1,7 +1,7 @@
 # 🚀 JobPilot — AI-Powered Job Application Pipeline
 
-> Scrape jobs → Score with AI → Tailor your CV → Apply smarter.
-> **Free and open source. Runs locally. Your data is never stored on third-party servers; AI features send text only to the AI provider you choose.**
+> Drop in your CV, say which job you want and where, and click **Find jobs**.
+> **Free and open source. Your files stay on your computer. The AI you choose gets your CV and the job texts; with a local AI nothing leaves your PC.**
 
 ![Python](https://img.shields.io/badge/Python-3.11+-blue) ![Gemini](https://img.shields.io/badge/AI-Google_Gemini-orange) ![Streamlit](https://img.shields.io/badge/UI-Streamlit-red) ![License](https://img.shields.io/badge/License-MIT-green) [![Ko-fi](https://img.shields.io/badge/☕-Buy_me_a_coffee-ff5e5b)](https://ko-fi.com/consultbknmz)
 
@@ -24,31 +24,31 @@ Developer setup is below.
 
 ## What It Does
 
-JobPilot is a local desktop tool that takes the repetitive work out of job hunting:
+JobPilot takes the repetitive work out of job hunting. Everything is on one page:
 
 | Step | What happens |
 |------|-------------|
-| 🔍 **Scrape** | Opens your LinkedIn, Indeed, StepStone, Kariyer.net and InfoJobs searches in your own browser and reads the listings (any other job page: let the AI read it) |
-| 🤖 **Score** | AI rates each job 1–10 against your CV and shows which requirements you cover and miss |
-| ✅ **Review** | You approve or reject in a dashboard — nothing is sent automatically |
-| 📄 **Tailor** | AI rewrites your summary and reorders your bullets for the job, in English, German, Spanish or Turkish |
-| 📤 **Apply** | Optional form filler that stops before Submit |
+| 👤 **You** | Drop in your CV (.docx, .pdf, .md or .txt). Your contact details are taken from it. |
+| 📍 **Looking for** | The AI suggests job titles from your CV. Change them and add a place. |
+| 🔍 **Find jobs** | JobPilot opens the matching job sites in its own browser window, reads the best new jobs and scores each one from 1 to 10 against your CV. |
+| 📄 **Create CV** | The AI writes a CV for the job, based on yours, in English, German, Spanish or Turkish. Download it as a Word file. |
+| 📤 **My applications** | Send the application yourself and click **I applied**. JobPilot reminds you to follow up. |
 
-**A human approves every step.**
+**JobPilot never sends an application.** You check every CV and send it yourself.
 
 ---
 
 ## Features
 
-- **AI job scoring** — score 1–10, a one-line reason, matched and missing keywords
-- **Your own role profiles** — define the kinds of job you apply for; each posting is sorted into one
-- **Base CVs per role and language** — English, German, Spanish and Turkish, written natively, not translated
-- **Application tracker** — mark jobs applied, follow-up reminders, status history (see Tracker below)
-- **Per-job CV tailoring** — one click on an approved job, download the .docx
-- **ATS-friendly .docx output** — plain Word document, no tables or graphics
-- **Pick your model** — choose from the models your API key offers; nothing is hardcoded
-- **Certificate database** — import certificates from PDFs, the relevant ones go into each CV
-- **Extensible** — add-ons can register extra tabs and AI providers (see `jobpilot/plugins.py`)
+- **One button**: listing, reading and scoring run together, and the first scores appear while other jobs are still being read
+- **No links to paste**: the searches are made from your job titles and the place
+- **AI job scoring**: a score, a one-line reason, matched and missing keywords
+- **ATS-friendly CVs**: a plain Word document, no tables or graphics, written natively in each language
+- **Application tracker**: status, dates, notes, follow-up reminders and an Excel export
+- **App in four languages**: English, German, Turkish and Spanish
+- **Your choice of AI**: Google Gemini, any OpenAI-compatible service, or a model on your own PC
+- **Certificates**: import them from PDFs on the command line; the relevant ones go into each CV
+- **Extensible**: add-ons can register pages, per-job actions and AI providers (see `jobpilot/plugins.py`)
 
 ---
 
@@ -56,32 +56,31 @@ JobPilot is a local desktop tool that takes the repetitive work out of job hunti
 
 - Python 3.11+
 - Microsoft Edge or Google Chrome (built and tested on Windows)
-- An AI key: a Google Gemini key ([free tier available](https://aistudio.google.com/app/apikey), no credit card) or one from an OpenAI-compatible service (see Providers)
+- An AI key: a Google Gemini key ([free tier available](https://aistudio.google.com/app/apikey), no credit card) a key from an OpenAI-compatible service, or a local AI (see Choose Your AI)
 
 Google's free tier has per-model daily limits that change over time. If scoring stops with a quota
-message, pick another model in Settings or continue the next day.
+message, pick another model under **Settings → AI → Choose models** or continue the next day.
 
-## Providers
+## Choose Your AI
 
-Choose your AI in **1 Setup → Choose your AI**:
+The first start asks for a free Gemini key. For anything else open **Settings → AI**:
 
-| Provider | Key | Notes |
+| Service | Key | Notes |
 |---|---|---|
 | Google Gemini (recommended) | free key | the default |
-| OpenAI-compatible | depends | OpenAI, Mistral, Groq, DeepSeek, OpenRouter, Ollama, LM Studio, or any server with a `/chat/completions` API |
+| OpenAI, Mistral, Groq, DeepSeek, OpenRouter | key from the service | pick it from the **Service** list |
+| Ollama, LM Studio | none | run on your own PC; start them first |
+| Custom | depends | any server with a `/chat/completions` API |
 
-For an OpenAI-compatible service, pick it from the **Service** list. The address is filled in for you
-and you can edit it; paste your key (the **Get a key** button opens the right page) and click Save.
-Ollama and LM Studio run on your PC and need no key: start them, pick the service, save.
-Choose **Custom** for any other server.
-Local models need at least 7B parameters and a context of 8k tokens or more; in Ollama set num_ctx (e.g. OLLAMA_CONTEXT_LENGTH=8192).
-Then click **Test my AI key**. The settings are stored in the `.env` file in your data folder
-(`OPENAI_COMPAT_BASE_URL`, `OPENAI_COMPAT_API_KEY`, `OPENAI_COMPAT_PRESET`).
+Then click **Test my AI key**. The settings are stored in the `.env` file in your data folder.
 
-JobPilot asks the service which models it offers and picks a small, cheap one for scoring and a larger
-one for writing. You can change both under **Advanced: choose models** (you can also type a model name).
-Scoring and CV writing send your CV and job text only to the service you chose; with Ollama or
-LM Studio nothing leaves your PC.
+JobPilot asks the service which models it offers and picks a small one for scoring and a larger one for
+writing. You can change both under **Choose models**.
+
+**Local AI:** with Ollama or LM Studio on your own PC, your CV and the job texts do not leave it. Tested
+with Ollama, Granite 4.2 8B for scoring and Gemma 4 26B for writing. JobPilot sets the context size of
+Ollama itself (16k tokens). A large model needs a strong PC and takes minutes per CV; smaller models are
+faster and make more mistakes.
 
 ---
 
@@ -106,31 +105,23 @@ python -m jobpilot            # starts the app in the background and opens your 
 folder) and copies the sample CV there on the first run. `streamlit run app.py` also works; it uses
 the repository folder, or `JOBPILOT_HOME`, for its data.
 
-Then, in the app:
-
-1. **1 Setup** → choose your AI and paste its key, upload your CV, check or replace the sample role profile
-2. **2 Searches** → pick the job site and paste your search URLs
-3. **3 Scrape** → open browser, log in, scrape
-4. **4 Review & Score** → score, then approve or reject
-5. **5 Approved & Applied** → build base CVs, tailor per job, download
+The first start copies a sample CV, so replace it with your own, enter your AI key, add a job title and a
+place, and click **Find jobs**.
 
 ---
 
-## Tracker
+## My Applications
 
-After you send an application, mark the job as applied on **5 Approved & Applied**. JobPilot then
-keeps track of it:
+After you send an application, click **I applied**. JobPilot then keeps track of it:
 
-- **Statuses after approved:** applied, interview, offer, declined (the company said no), withdrawn
-  (you pulled out). Change them in the Applied list; every change is saved at once and kept in the
-  job's history with its date. Add a short note per job if you like.
-- **Follow-up reminder:** a job marked applied gets a follow-up date, 7 days later by default.
-  Change the number of days on the **Stats** page ("Follow up after (days)"), or set the date per job.
-- **Follow-ups due:** jobs whose date is today or earlier are listed at the top of the page, with
-  one-click buttons: *Followed up (+7 days)*, *Interview*, *Declined*, *Clear reminder*.
-- **Funnel:** the Stats page shows how many jobs went from scraped to approved, applied, interview and offer.
+- **Status:** applied, interview, offer, declined (the company said no) or withdrawn (you pulled out).
+  Double-click a status, date or note in the table to change it; it is saved at once.
+- **Follow-up reminder:** 7 days after you applied. Change the number of days under
+  **Settings → Statistics**, or the date per job. Reminders that are due come first.
+- **Export to Excel:** all jobs of this section with status, dates and notes.
+- **Statistics:** how many jobs went from found to applied, interview and offer.
 
-Everything stays in your local database; nothing is sent anywhere.
+Everything stays in the database on your computer.
 
 ---
 
@@ -145,13 +136,16 @@ jobpilot/
 │   ├── db.py                  ← SQLite storage and helpers
 │   ├── llm.py                 ← all AI calls, pluggable providers
 │   ├── languages.py           ← English / German / Turkish / Spanish conventions
-│   ├── scraper.py             ← browser scraper (no AI calls unless you tick AI pre-rank)
+│   ├── search_builder.py      ← searches from job title and place
+│   ├── scraper.py             ← reads the job sites in the browser
+│   ├── portals/               ← one module per job site
+│   ├── i18n.py, locales/      ← the app's texts in German, Turkish and Spanish
 │   ├── generator.py           ← markdown → .docx
 │   ├── apply.py               ← form filler that stops before Submit
 │   ├── cert_reader.py         ← import certificates from PDFs
 │   ├── plugins.py             ← add-on hooks
-│   ├── pipeline/              ← score.py, base_cvs.py, tailor.py, health.py
-│   └── ui/                    ← Streamlit pages
+│   ├── pipeline/              ← find.py (one run), score.py, base_cvs.py, tailor.py, health.py
+│   └── ui/                    ← the main page and Settings
 ├── agents/                    ← small command-line wrappers
 ├── tests/
 └── jobpilot/sample_cv.md      ← sample CV (copied to your data folder on the first run)
@@ -166,10 +160,11 @@ them in a different folder.
 
 ```bash
 python -m jobpilot.pipeline.health --models     # health check, list usable models
-python -m jobpilot.pipeline.score --limit 5     # score new jobs
+python -m jobpilot.pipeline.find --top 15       # one run: open the searches, read the best 15 jobs, score them
+python -m jobpilot.pipeline.score --limit 5     # only score jobs that have no score yet
 python -m jobpilot.pipeline.base_cvs --profiles 1:en 2:de
 python -m jobpilot.pipeline.tailor --job-id 5 --lang tr
-python -m jobpilot.scraper --top 15             # list 3 result pages, read the best 15 jobs
+python -m jobpilot.scraper --top 15             # only read: list 3 result pages, read the best 15 jobs
 python -m jobpilot.scraper --list-only          # only list jobs (title, company, age), read no descriptions
 python -m jobpilot.scraper --diagnose           # inspect open tabs without writing
 python -m pytest                                # run the tests
@@ -177,26 +172,32 @@ python -m pytest                                # run the tests
 
 ---
 
-## Supported Job Platforms
+## Supported Job Sites
 
-| Platform | Status | How it is read |
-|----------|--------|----------------|
-| LinkedIn (`/jobs/search/`) | ✅ Supported | List pass over up to 3 pages, free pre-rank, then the description of the best N jobs. "Past week" filter. |
-| Indeed (`de.indeed.com`, `www.indeed.com`, other country sites) | ✅ Supported | Same two passes; the job opens in Indeed's side pane. "Past week" filter. |
-| InfoJobs (Spain) | ✅ Supported | Same two passes; each offer page is opened. |
-| Kariyer.net (Turkey) | ⚠️ Supported, often blocked | Same two passes. Kariyer.net shows a "press and hold" check to many automated visits; JobPilot then stops and asks you to solve it in your own browser. The job page reader is untested. |
-| StepStone (DE) | ✅ Supported | One pass: reads the open results page, then opens each new job. |
-| Any other job page | ✅ With AI | Open the job in the JobPilot browser and click "Add the job from my open tab(s)" on the Scrape page: it lists the open tabs (title and site only), you tick the ones to read (at most 5), and only those are sent to your AI provider. Mail, bank, account and intranet-style pages are never offered. Or paste the link and/or text under "Paste a job". The AI extracts title, company, location and description. |
+| Site | Searched automatically | How it is read |
+|------|------------------------|----------------|
+| LinkedIn | everywhere | needs your LinkedIn login in the JobPilot browser |
+| StepStone | places in Germany | reads the first result page |
+| InfoJobs | places in Spain | up to 3 result pages |
+| Kariyer.net | cities in Turkey | often shows a "press and hold" check; JobPilot then stops and asks you to solve it. Reading its job pages is not tested yet |
+| Indeed | no, add a link | up to 3 result pages |
+| Any other job page | no | **Add a job yourself**: open the job in the JobPilot browser, or paste its link or text. The AI finds title, company, location and description |
 
-How to add a search: on 2 Searches pick the job site, run your search there with the filters you want, copy
-the whole address from the browser and paste it. Example addresses per site and country are on that page.
+Only jobs from the past week are searched by default. JobPilot ranks the titles it finds by your keywords
+and reads the best 15 jobs per run; **Read more** reads the next ones.
+
+To search with your own filters, run the search on the job site, copy the address from the browser and add
+it under **Settings → Search links**. A site you do not want can be switched off there.
+
+With **Add a job yourself**, only the browser tabs you tick are read. Mail, bank and account pages are never
+offered.
 
 Every site is read at a human pace (2 to 5 seconds between steps, at most 40 job reads per run). If a site
-shows a login, a captcha or an "access denied" page, JobPilot stops for that site and tells you to solve it
-yourself in your browser. It never works around it.
+asks for a login, shows a captcha or an "access denied" page, JobPilot stops for that site and tells you.
+Solve it yourself in the browser window, then click **Continue**. JobPilot never works around it.
 
-JobPilot reads pages in your own logged-in browser at your pace. You are responsible for using it
-within each platform's terms of service.
+Some sites, LinkedIn among them, do not allow automated tools in their terms. You are responsible for how
+you use JobPilot there, and the risk is on your own account.
 
 ---
 
