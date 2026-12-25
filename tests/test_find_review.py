@@ -97,6 +97,43 @@ def test_a_tab_on_a_later_page_is_left_alone_and_the_new_tab_is_scraped(browser,
     assert len(browser.pages) == 2
 
 
+def test_a_tab_left_open_is_loaded_again_once_per_run(browser):
+    add_searches("a", "b")
+    scraper.open_missing_searches(set())
+    browser.log.clear()
+    scraper.open_missing_searches(set())                  # the tabs still show the last run's results
+    assert browser.log == [("goto", IND + "a"), ("sleep", 3.0), ("goto", IND + "b")]
+    assert len(browser.pages) == 2
+
+
+def test_a_find_run_reads_only_tabs_of_active_searches(browser, monkeypatch):
+    add_searches("madrid", "off")
+    db.toggle_search(next(s["id"] for s in db.get_all_searches() if s["label"] == "off"))
+    browser.pages += [Tab(IND + "berlin", log=browser.log), Tab(IND + "off", log=browser.log)]
+    scraped = []
+    monkeypatch.setattr(scraper, "_scrape_portal_tab",
+                        lambda portal, page, **kw: scraped.append((page.url, kw["search_id"])) or (0, 0))
+    scraper.open_missing_searches(set())
+    scraper.scrape_open_tabs(scraper.ScrapeOptions(only_searches=True))
+    assert scraped == [(IND + "madrid", db.get_active_searches()[0]["id"])]
+
+
+def test_a_search_is_found_again_when_the_site_rewrites_its_address(browser, monkeypatch):
+    class Rewriting(Tab):
+        def goto(self, url, **kwargs):
+            super().goto(url, **kwargs)
+            self.url = "https://de.indeed.com/jobs?q=rewritten"
+
+    add_searches("a")
+    browser.new = lambda: Rewriting(log=browser.log)
+    scraped = []
+    monkeypatch.setattr(scraper, "_scrape_portal_tab",
+                        lambda portal, page, **kw: scraped.append(kw["search_id"]) or (0, 0))
+    scraper.open_missing_searches(set())
+    scraper.scrape_open_tabs(scraper.ScrapeOptions(only_searches=True))
+    assert scraped == [db.get_active_searches()[0]["id"]]
+
+
 LI = "https://www.linkedin.com/jobs/search/?keywords="
 
 
@@ -147,6 +184,15 @@ def test_linkedin_without_a_login_asks_for_it_and_goes_on_afterwards(browser, mo
     blocked = set()
     scraper.open_missing_searches(blocked)
     assert blocked == set() and [t.url for t in browser.pages] == [LI + "planner", LI + "analyst"]
+
+
+def test_a_signed_out_linkedin_tab_does_not_matter_when_linkedin_is_switched_off(browser, monkeypatch):
+    monkeypatch.setattr(LinkedInTab, "logged_in", False)
+    add_searches("a")
+    browser.pages.append(LinkedInTab(url=LI + "planner", log=browser.log))
+    blocked: set[str] = set()
+    scraper.open_missing_searches(blocked)
+    assert blocked == set() and browser.log == [("goto", IND + "a")]
 
 
 def test_a_public_linkedin_tab_belongs_to_its_own_search():

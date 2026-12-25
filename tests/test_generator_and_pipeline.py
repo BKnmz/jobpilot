@@ -192,7 +192,7 @@ def test_base_cv_build_and_tailor(fake_llm, master_cv, profiles):
     job = db.get_jobs_by_status("new")[0]
     fake_llm.answers.append("Alex Demo\nMunich | alex@example.com\nDemand Planner\n\n## Profesyonel Özet\n\nUyarlanmış.\n")
     rel = tailor.tailor_job(job["id"])
-    assert rel.endswith("_tr_tailored.docx") and paths.resolve(rel).exists()
+    assert rel.endswith(f"_tr_{job['id']}_tailored.docx") and paths.resolve(rel).exists()
     assert db.get_job(job["id"])["cv_path"] == rel
     assert "Turkish" in fake_llm.prompts[-1] and "Örnek A.Ş." in fake_llm.prompts[-1]
 

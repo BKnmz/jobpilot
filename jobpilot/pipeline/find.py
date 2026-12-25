@@ -131,7 +131,7 @@ def _read(top_n: int, blocked: set[str]) -> bool:
         return False
     if stopflag.stop_requested():
         return True
-    scraper.scrape_open_tabs(scraper.ScrapeOptions(top_n=top_n, blocked=blocked))
+    scraper.scrape_open_tabs(scraper.ScrapeOptions(top_n=top_n, blocked=blocked, only_searches=True))
     # Jobs listed by an earlier run (stopped or blocked) that still have no description
     left = min(top_n, scraper.li.MAX_NEW_JOBS) - scraper.STATS["attempts"]
     if left > 0 and not stopflag.stop_requested() and db.get_unread_listed():

@@ -147,7 +147,8 @@ def shows_suggestions(roles: list[str]) -> bool:
 
 def data_notice(provider: llm.Provider) -> str:
     """Where the CV goes, in one or two sentences, for the AI in use."""
-    if provider.name == "demo" or getattr(provider, "is_local", lambda: False) is True:
+    local = getattr(provider, "is_local", False) is True and llm.is_local_url(provider.base_url())
+    if provider.name == "demo" or local:                # Ollama can also run on another computer
         return t("The AI runs on this computer: your CV and your files do not leave it.")
     preset = getattr(provider, "preset", None)
     name = preset["label"].split(" (")[0] if preset else provider.label

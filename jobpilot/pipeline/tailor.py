@@ -40,7 +40,7 @@ def tailor_job(job_id: int, lang: str | None = None) -> str:
                             db.get_profile(), role, lang)
 
     paths.CV_OUT_DIR.mkdir(parents=True, exist_ok=True)
-    base = f"{_safe_filename(job['company'])}_{_safe_filename(job['title'])}_{lang}_tailored"
+    base = f"{_safe_filename(job['company'])}_{_safe_filename(job['title'])}_{lang}_{job_id}_tailored"
     md_path = paths.CV_OUT_DIR / f"{base}.md"
     md_path.write_text(cv_text, encoding="utf-8")
     docx_path = generator.render(str(md_path))

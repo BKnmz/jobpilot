@@ -302,11 +302,14 @@ def count_by_status() -> dict:
 
 def save_score(job_id: int, score: int, reason: str, role_profile: int | None,
                matched: list[str] | None = None, missing: list[str] | None = None):
+    """Store the score. Only a 'new' job becomes 'scored': the user may have rejected or approved it
+    while the AI was working."""
     with _connect() as conn:
         conn.execute(
             """UPDATE jobs
                SET match_score=?, notes=?, role_profile=COALESCE(?, role_profile),
-                   matched_keywords=?, missing_keywords=?, status='scored'
+                   matched_keywords=?, missing_keywords=?,
+                   status=CASE WHEN status='new' THEN 'scored' ELSE status END
                WHERE id=?""",
             (score, reason, role_profile,
              json.dumps(matched or [], ensure_ascii=False),

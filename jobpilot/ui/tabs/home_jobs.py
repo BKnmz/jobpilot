@@ -223,7 +223,7 @@ def jobs_section(running: bool, read_more) -> None:
             hidden = _limited(home_logic.order_cards(weak, [], []), limit, lambda job: _row(job, new_after))
             show_more_button("weak", hidden, MORE)
 
-    listed = db.get_unread_listed()
+    listed = db.get_unread_listed([s["id"] for s in db.get_active_searches()])      # only these can be read
     if not listed:
         return
     if running:

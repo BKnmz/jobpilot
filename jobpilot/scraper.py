@@ -299,13 +299,15 @@ def _restore_page(page, search_url: str, pause: float, moved: bool = False) -> N
 
 
 def open_missing_searches(blocked: set[str]) -> bool:
-    """Start the browser if needed and open every active search that has no matching tab yet. A matching
-    tab on a later result page was moved by the user (or an interrupted run): it is never navigated,
-    the search gets a new tab, which scrape_open_tabs prefers.
+    """Start the browser if needed and load every active search once: in its open tab, which still shows
+    the results of an earlier run, or in a new one. A matching tab on a later result page was moved by
+    the user (or an interrupted run): it is never navigated, the search gets a new tab, which
+    scrape_open_tabs prefers.
 
     Sites that show a login or security check are added to `blocked` (portal names) and no further
     page of them is opened. False when the browser cannot be used."""
     searches = get_active_searches()
+    OPENED.clear()
     if not searches:
         print("No searches are set up yet, so there is nothing new to list.")
         return True
@@ -325,16 +327,23 @@ def open_missing_searches(blocked: set[str]) -> bool:
             print("No browser context found.")
             return False
         ctx = browser.contexts[0]
+        fresh = []                                   # tabs loaded in this run
+        in_use = {portal.name for s in searches if (portal := portals.for_url(s["search_url"]))}
         for page in [p for c in browser.contexts for p in c.pages if not p.is_closed()]:
             portal = portals.for_url(page.url)
+            if not portal or portal.name not in in_use:
+                continue
             if portal is li.PORTAL and portal.name not in blocked and li.is_signed_out(page):
+                if not _match_search(page.url, searches, strict=True):
+                    continue                         # left over from an old search
                 # The user may have logged in since: only a fresh load shows it.
                 try:
                     page.reload(wait_until="domcontentloaded", timeout=25_000)
                 except Exception:
                     pass
+                fresh.append(page)
                 time.sleep(portal.pause())
-            if portal and _block_reason(page, portal):
+            if _block_reason(page, portal):
                 blocked.add(portal.name)
 
         loaded = False
@@ -347,9 +356,10 @@ def open_missing_searches(blocked: set[str]) -> bool:
             site = portal.name if portal else urlparse(url).netloc
             if site in blocked or site in slow:
                 continue
-            if any((p.url.split("#")[0] == url.split("#")[0] or _match_search(p.url, [s], strict=True))
-                   and (_on_later_page(url) or not _on_later_page(p.url))
-                   for c in browser.contexts for p in c.pages if not p.is_closed()):
+            tabs = [p for c in browser.contexts for p in c.pages if not p.is_closed()
+                    and (p.url.split("#")[0] == url.split("#")[0] or _match_search(p.url, [s], strict=True))
+                    and (_on_later_page(url) or not _on_later_page(p.url))]
+            if tabs and (portal is None or any(p in fresh for p in tabs)):
                 continue
             if loaded:
                 time.sleep(portal.pause() if portal else pbase.pause())
@@ -357,9 +367,10 @@ def open_missing_searches(blocked: set[str]) -> bool:
                     break
             loaded = True
             print(f"Opening search: {s['label']}", flush=True)
-            page = None
+            page = tabs[0] if tabs else None
             try:
-                page = ctx.new_page()
+                page = page or ctx.new_page()
+                fresh.append(page)
                 response = page.goto(url, wait_until="domcontentloaded", timeout=25_000)
             except Exception as e:
                 print(f"  Could not open it: {str(e).splitlines()[0]}")
@@ -371,6 +382,7 @@ def open_missing_searches(blocked: set[str]) -> bool:
             mark_searches_opened([s["id"]])
             if portal:
                 _wait_for_results(page, portal, response, blocked)
+                OPENED[page.url] = s["id"]
     return True
 
 
@@ -465,7 +477,12 @@ def scrape_open_tabs(opts: "ScrapeOptions | None" = None) -> tuple[int, int]:
             print(f"\nTab: {url[:80]}")
 
             # Find the matching search config for this tab
-            search = _match_search(url, active_searches)
+            search = _match_search(url, active_searches, strict=opts.only_searches)
+            if opts.only_searches and not search:
+                search = next((s for s in active_searches if s["id"] == OPENED.get(url)), None)
+                if not search:
+                    print("  Not one of your searches, so it is left alone.")
+                    continue
             role_profile = search["role_profile"] if search else None
             language = search["language"] if search else None
             search_id = search["id"] if search else None
@@ -634,8 +651,10 @@ class ScrapeOptions:
     top_n: int = 15              # read the description of the best N new jobs; 0 = list pass only
     ai_prerank: bool = False     # rate the titles with ONE AI call instead of the keyword match
     blocked: set = field(default_factory=set)   # portal names that showed a check; the run adds to it
+    only_searches: bool = False  # read only the tabs of active searches, not every open results page
 
 
+OPENED: dict[str, int] = {}  # tab address after loading -> search id, for sites that rewrite the address
 STATS = {"listed": 0, "read": 0, "attempts": 0}   # this run (one process): jobs listed, read, reads tried
 # attempts is the per-RUN budget of detail reads, shared by all tabs (see _reads_left)
 

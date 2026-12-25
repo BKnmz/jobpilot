@@ -67,6 +67,30 @@ def test_removing_a_job_title_keeps_its_details_and_makes_searches(profiles):
     assert not any(x.startswith("Operations Analyst") for x in labels)
 
 
+@pytest.mark.parametrize("cv, phone", [
+    ("Alex Demo\nMadrid | 612 345 678 | alex@example.com\nPlanner, Acme, 03/2019 - 05/2021", "612 345 678"),
+    ("Alex Demo\nBerlin | alex@example.com\nPlaner, Acme, 01.2018 - 03.2020", None),
+    ("Alex Demo\nMadrid\nPlanner 2018-01 - 2020-03\nAnalyst 2015 - 2017", None),
+    ("Alex Demo\nlinkedin.com/in/alex-123456789\nPlanner", None),
+    ("Alex Demo\nBerlin | 030 2012-3456\nPlanner", "030 2012-3456"),
+    ("Alex Demo\n" + "Planner\n" * 12 + "612 345 678 units\n+49 151 000 0000", "+49 151 000 0000"),
+])
+def test_dates_in_a_cv_are_not_its_phone_number(cv, phone):
+    assert cv_import.guess_contact(cv).get("phone") == phone
+
+
+def test_only_an_ai_on_this_computer_is_called_local():
+    class Ollama:
+        name, label, is_local = "openai_compat", "Ollama", True
+        preset = {"label": "Ollama (local)"}
+
+        def __init__(self, url):
+            self.base_url = lambda: url
+
+    assert "do not leave it" in home_logic.data_notice(Ollama("http://localhost:11434/v1"))
+    assert "sent to Ollama" in home_logic.data_notice(Ollama("https://ai.example.com/v1"))
+
+
 def test_the_sample_profile_is_never_the_users_and_goes_once_there_is_a_real_one():
     db.save_role_profile(name=paths.SAMPLE_PROFILE_NAME)
     assert home_logic.real_roles() == []

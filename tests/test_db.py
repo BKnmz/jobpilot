@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from jobpilot import db, paths
 
 
@@ -210,3 +212,13 @@ def test_start_over_keeps_cv_key_contact_and_profiles(profiles, master_cv):
     assert db.get_setting("cv_languages") == "en,de"
     assert "secret-key" in paths.ENV_PATH.read_text(encoding="utf-8")
     assert paths.DEFAULT_MASTER_CV.read_text(encoding="utf-8") == master_cv
+
+
+@pytest.mark.parametrize("status", ["rejected", "approved", "applied"])
+def test_a_late_score_does_not_undo_what_the_user_did(status):
+    db.insert_job("Planner", "Acme", "Berlin", "JD", "https://example.com/late")
+    job = db.get_jobs_by_status("new")[0]
+    db.set_status(job["id"], status)
+    db.save_score(job["id"], 8, "ok", None)
+    after = db.get_job(job["id"])
+    assert (after["status"], after["match_score"]) == (status, 8)

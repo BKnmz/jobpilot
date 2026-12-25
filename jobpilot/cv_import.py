@@ -90,12 +90,31 @@ def save_master_cv(text: str) -> None:
 
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _LINKEDIN = re.compile(r"(?:https?://)?(?:[a-z]{2,3}\.)?linkedin\.com/in/[^\s|,;)\]>]+", re.IGNORECASE)
-# A phone number starts with + or 0, so that year ranges ("2018 - 2020") are not taken for one.
-_PHONE = re.compile(r"(?<![\w.])(?:\+|00|\(?0)[\d \t()./-]{6,20}\d")
+_PHONE = re.compile(r"(?<![\w.])(?<!\d[-/])(?:\+|00|\(?0)[\d \t()./-]{6,20}\d")
+# "612 345 678": without + or 0 a number counts only near the top of the CV
+_PLAIN_PHONE = re.compile(r"(?<![\w.])\(?[1-9][\d \t()./-]{7,20}\d")
+_MONTH_YEAR = re.compile(r"(?<!\d)\d{1,2}[./-](?:19|20)\d\d(?!\d)")                        # 03/2019
+_YEARS = re.compile(r"(?<!\d)(?:19|20)\d\d ?[./-] ?(?:\d{1,2}|(?:19|20)\d\d)(?!\d)")       # 2019-03, 2018 - 2020
 _NAME = re.compile(r"^[^\W\d_][\w.'\u2019-]*(?: [^\W\d_][\w.'\u2019-]*){1,3}$")
 _PLACE = re.compile(r"^[^\W\d_][^\d@|:/]{1,58}$")
 _NOT_A_NAME = {"curriculum", "vitae", "resume", "résumé", "lebenslauf", "özgeçmiş", "profile", "summary",
                "contact", "professional"}
+
+
+def _guess_phone(lines: list[str]) -> str:
+    """The first phone number of a CV, "" if there is none. Dates of jobs are not phone numbers."""
+    lines = [_EMAIL.sub(" ", _LINKEDIN.sub(" ", ln)) for ln in lines]
+    for pattern, part in ((_PHONE, lines[:10]), (_PLAIN_PHONE, lines[:10]), (_PHONE, lines[10:])):
+        for match in pattern.finditer("\n".join(part)):
+            number = match.group().strip()
+            digits = sum(c.isdigit() for c in number)
+            if number[0] != "+" and _MONTH_YEAR.search(number):
+                continue
+            if pattern is _PLAIN_PHONE and (digits < 9 or _YEARS.search(number)):
+                continue
+            if 8 <= digits <= 15:
+                return number
+    return ""
 
 
 def guess_contact(text: str) -> dict:
@@ -112,10 +131,8 @@ def guess_contact(text: str) -> dict:
     place = contact.split("|")[0].split("(")[0].strip()        # "Madrid, Spain (EU Work Authorization)"
     if _PLACE.match(place):
         found["location"] = place
-    for match in _PHONE.finditer(text or ""):
-        if 8 <= sum(c.isdigit() for c in match.group()) <= 15:
-            found["phone"] = match.group().strip()
-            break
+    if phone := _guess_phone(lines):
+        found["phone"] = phone
     for line in lines[:5]:
         # "Alex Demo<tab>[Photo]" and "Alex Demo | Analyst": the name is the first part
         line = re.split(r"\t|\||\[|\(| {3,}", line)[0].strip(" *_,")
