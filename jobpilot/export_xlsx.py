@@ -11,15 +11,16 @@ from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Alignment, Font
 
 from . import applications, db
+from .i18n import later, t
 
-COLUMNS = (("Job title", 40), ("Company", 30), ("Place", 20), ("Status", 15), ("Match score", 13),
-           ("Date found", 13), ("Date applied", 13), ("Follow-up date", 15), ("Link", 45),
-           ("CV file", 40), ("Notes", 60))
+COLUMNS = ((later("Job title"), 40), (later("Company"), 30), (later("Place"), 20), (later("Status"), 15),
+           (later("Match score"), 13), (later("Date found"), 13), (later("Date applied"), 13),
+           (later("Follow-up date"), 15), (later("Link"), 45), (later("CV file"), 40), (later("Notes"), 60))
 _CELL_LIMIT = 32_000        # Excel refuses longer cells
 
 
 def file_name(today: date | None = None) -> str:
-    return f"JobPilot applications {(today or date.today()).isoformat()}.xlsx"
+    return f"JobPilot {t('applications')} {(today or date.today()).isoformat()}.xlsx"
 
 
 def _day(value: str | None) -> date | None:
@@ -31,7 +32,7 @@ def _day(value: str | None) -> date | None:
 
 def _row(job: dict) -> list:
     events = db.get_job_events(job["id"])
-    notes = "\n".join(f"{(e['at'] or '')[:10] or 'date unknown'}: {e['note']}" for e in events if e["note"])
+    notes = "\n".join(f"{(e['at'] or '')[:10] or t('date unknown')}: {e['note']}" for e in events if e["note"])
     return [job["title"], job["company"], job["location"], applications.status_label(job["status"]),
             job["match_score"], _day(job["date_found"]), applications.applied_on(events),
             _day(job["follow_up_on"]), applications.web_link(job["source_url"]),
@@ -42,8 +43,8 @@ def build() -> bytes:
     """The .xlsx with the jobs ready to send and the jobs applied for."""
     book = Workbook()
     sheet = book.active
-    sheet.title = "Applications"
-    sheet.append([name for name, _ in COLUMNS])
+    sheet.title = t("applications").capitalize()
+    sheet.append([t(name) for name, _ in COLUMNS])
     for cell in sheet[1]:
         cell.font = Font(bold=True)
     for number, (_, width) in enumerate(COLUMNS):

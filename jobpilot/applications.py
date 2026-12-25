@@ -3,15 +3,16 @@ applied for, edits to it, and the history. No Streamlit here."""
 from datetime import date
 
 from . import db
+from .i18n import later, t
 
-STATUS_LABELS = {"listed": "Not read", "new": "Not scored", "scored": "Scored", "approved": "Ready to send",
-                 "rejected": "Not for me", "applied": "Applied", "interview": "Interview", "offer": "Offer",
-                 "declined": "Declined", "withdrawn": "Withdrawn"}
-_BY_LABEL = {STATUS_LABELS[s]: s for s in db.TRACKED_STATUSES}
+STATUS_LABELS = {"listed": later("Not read"), "new": later("Not scored"), "scored": later("Scored"),
+                 "approved": later("Ready to send"), "rejected": later("Not for me"), "applied": later("Applied"),
+                 "interview": later("Interview"), "offer": later("Offer"), "declined": later("Declined"),
+                 "withdrawn": later("Withdrawn")}
 
 
 def status_label(status: str) -> str:
-    return STATUS_LABELS.get(status, status)
+    return t(STATUS_LABELS.get(status, status))
 
 
 def web_link(url: str | None) -> str | None:
@@ -67,10 +68,11 @@ def keep_order(previous: list[int], rows: list[dict]) -> list[dict]:
 def save_edits(ids: list[int], edited: dict) -> None:
     """Save the table's edits. `edited`: {row position: {column: value}}; `ids`: the job id of each
     position in the table that was edited."""
+    by_label = {status_label(s): s for s in db.TRACKED_STATUSES}
     for position, changes in edited.items():
         job_id = ids[int(position)]
-        if changes.get("status") in _BY_LABEL:
-            db.set_status(job_id, _BY_LABEL[changes["status"]])
+        if changes.get("status") in by_label:
+            db.set_status(job_id, by_label[changes["status"]])
         if "follow_up_on" in changes:
             db.set_follow_up(job_id, changes["follow_up_on"] or None)
         if (changes.get("note") or "").strip():

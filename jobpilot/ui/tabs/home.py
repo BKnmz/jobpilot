@@ -2,6 +2,7 @@
 import streamlit as st
 
 from ... import db, home_logic, stopflag
+from ...i18n import t
 from .. import common, cv_queue
 from ..common import md_escape, show_flash
 from . import home_applications, home_jobs, home_setup, scrape
@@ -22,19 +23,19 @@ def _progress() -> None:
     progress = common.progress_from_log(log)
     parts = []
     if progress is None:
-        parts.append("Opening the job sites...")
+        parts.append(t("Opening the job sites..."))
     elif progress["phase"] == "list":
-        parts.append(progress["line"].replace("Listing page", "Looking at result pages"))
+        parts.append(t("Looking at result pages {n}/{total}", n=progress["done"] + 1, total=progress["total"]))
     elif progress["phase"] == "read":
-        parts.append(progress["line"])
+        parts.append(t("Reading {n}/{total}", n=progress["done"], total=progress["total"]))
     if progress and "scored" in progress:
-        parts.append(f"Scored {progress['scored']}/{progress['score_total']}")
+        parts.append(t("Scored {n}/{total}", n=progress["scored"], total=progress["score_total"]))
     if stopflag.stop_requested():
-        parts = ["Stopping after the current job..."]
+        parts = [t("Stopping after the current job...")]
     with st.container(horizontal=True, vertical_alignment="center", horizontal_alignment="distribute"):
         st.markdown("&emsp;".join(parts), width="content")
-        st.button("Stop", key="stop_run", on_click=stopflag.request_stop, icon=":material/stop:",
-                  help="Stops after the current job. What was found so far is kept.")
+        st.button(t("Stop"), key="stop_run", on_click=stopflag.request_stop, icon=":material/stop:",
+                  help=t("Stops after the current job. What was found so far is kept."))
 
 
 def _live(before: tuple, ready: bool) -> None:
@@ -66,8 +67,8 @@ def _run_result() -> list[str]:
     getattr(st, kind)(md_escape(sentence))
     blocked = home_logic.blocked_sites(log)
     for site in blocked:
-        st.warning(f"{md_escape(site)} wants you to log in or confirm you are human. "
-                   "Do that in the browser window, then click Continue.")
+        st.warning(t("{site} wants you to log in or confirm you are human. "
+                     "Do that in the browser window, then click Continue.", site=md_escape(site)))
     return blocked
 
 
@@ -78,24 +79,24 @@ def _find_section() -> bool:
     running = common.scrape_running()
     blocked = [] if running else home_logic.blocked_sites(st.session_state.get("run_log", ""))
     with st.container(horizontal_alignment="center"):
-        st.button("Find jobs", key="find_jobs", type="secondary" if blocked else "primary", width=280,
+        st.button(t("Find jobs"), key="find_jobs", type="secondary" if blocked else "primary", width=280,
                   disabled=bool(missing) or running, on_click=_start_find, args=(True,), icon=":material/search:",
-                  help="Searches the job sites, reads the best matches and scores them against your CV.")
+                  help=t("Searches the job sites, reads the best matches and scores them against your CV."))
         if missing:
-            st.caption(f"First add {md_escape(home_logic.and_list(missing))}.", width="content")
+            st.caption(t("First add {what}.", what=md_escape(home_logic.and_list(missing))), width="content")
         else:
-            st.caption("Opens a browser window. Job sites may ask you to log in.", width="content")
+            st.caption(t("Opens a browser window. Job sites may ask you to log in."), width="content")
     if not running and _run_result():
         with st.container(horizontal_alignment="center"):
-            st.button("Continue", key="continue_run", type="primary", width=280, disabled=bool(missing),
-                      on_click=_start_find, help="Carries on with the search once you have logged in.")
+            st.button(t("Continue"), key="continue_run", type="primary", width=280, disabled=bool(missing),
+                      on_click=_start_find, help=t("Carries on with the search once you have logged in."))
     return not missing
 
 
 def _add_yourself() -> None:
-    with st.expander("Add a job yourself", key="add_job"):
-        if st.button("Open the browser", key="open_browser",
-                     help="Opens the browser window that JobPilot can read. Open the job page there."):
+    with st.expander(t("Add a job yourself"), key="add_job"):
+        if st.button(t("Open the browser"), key="open_browser",
+                     help=t("Opens the browser window that JobPilot can read. Open the job page there.")):
             common.start_module("jobpilot.scraper", ["--open"])
         scrape.add_job_controls(common.scrape_running())
 

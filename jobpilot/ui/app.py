@@ -3,12 +3,13 @@ import re
 
 import streamlit as st
 
-from .. import db, launcher, links, paths, plugins
+from .. import db, i18n, languages, launcher, links, paths, plugins
+from ..i18n import t
 from . import common, cv_queue
 from .common import CSS, esc, logo_data_uri
 from .tabs import approved, home, searches, settings, stats
 
-QUIT_MESSAGE = "JobPilot has stopped. You can close this tab."
+QUIT_MESSAGE = i18n.later("JobPilot has stopped. You can close this tab.")
 
 
 def _top_line(pages: dict) -> None:
@@ -21,54 +22,63 @@ def _top_line(pages: dict) -> None:
                     width="content")
         with st.container(horizontal=True, vertical_alignment="center", horizontal_alignment="right",
                           width="content"):
+            _language_choice()
             for key, page in pages.items():
                 if key.startswith("addon-"):
                     st.page_link(page, width="content")
             if links.SUPPORT_URL and not plugins.loaded:
-                st.link_button("Buy me a coffee", links.SUPPORT_URL, type="tertiary", icon=":material/coffee:",
-                               help="JobPilot is free. A coffee helps keep it that way.")
-            st.page_link(pages["settings"], label="Settings", icon=":material/settings:", width="content",
-                         help="Change the AI, contact details, CV languages and search links, or delete data.")
-            st.button("Quit", key="quit_jobpilot", type="tertiary", icon=":material/power_settings_new:",
+                st.link_button(t("Buy me a coffee"), links.SUPPORT_URL, type="tertiary", icon=":material/coffee:",
+                               help=t("JobPilot is free. A coffee helps keep it that way."))
+            st.page_link(pages["settings"], label=t("Settings"), icon=":material/settings:", width="content",
+                         help=t("Change the AI, contact details, CV languages and search links, or delete data."))
+            st.button(t("Quit"), key="quit_jobpilot", type="tertiary", icon=":material/power_settings_new:",
                       on_click=st.session_state.__setitem__, args=("ask_quit", True),
-                      help="Closes JobPilot. Your jobs and CVs stay on this computer.")
+                      help=t("Closes JobPilot. Your jobs and CVs stay on this computer."))
     if st.session_state.get("ask_quit"):
         _confirm_quit()
 
 
+def _language_choice() -> None:
+    codes = languages.codes()
+    st.selectbox(t("Language"), codes, index=codes.index(i18n.language()), key="ui_language", width=125,
+                 format_func=lambda c: languages.get(c).native, label_visibility="collapsed",
+                 help=t("The language of JobPilot. The language of your CVs is set by each job."),
+                 on_change=lambda: db.set_setting(i18n.SETTING, st.session_state["ui_language"]))
+
+
 def _confirm_quit() -> None:
     if common.scrape_running():
-        question = "A search is still running. Stop JobPilot anyway?"
+        question = t("A search is still running. Stop JobPilot anyway?")
     elif cv_queue.busy():
-        question = "A CV is still being written. Stop JobPilot anyway?"
+        question = t("A CV is still being written. Stop JobPilot anyway?")
     else:
-        question = "Stop JobPilot?"
+        question = t("Stop JobPilot?")
     with st.container(border=True):
         st.markdown(question)
         with st.container(horizontal=True):
-            stop = st.button("Yes, stop", key="quit_yes", help="Closes JobPilot now. What is saved so far is kept.")
-            st.button("Cancel", key="quit_no", on_click=st.session_state.pop, args=("ask_quit",),
-                      help="Keeps JobPilot open.")
+            stop = st.button(t("Yes, stop"), key="quit_yes", help=t("Closes JobPilot now. What is saved so far is kept."))
+            st.button(t("Cancel"), key="quit_no", on_click=st.session_state.pop, args=("ask_quit",),
+                      help=t("Keeps JobPilot open."))
     if stop:
         launcher.stop_app(paths.HOME)
-        st.success(QUIT_MESSAGE)
+        st.success(t(QUIT_MESSAGE))
         st.stop()
 
 
 def _footer() -> None:
     parts = []
     if not plugins.loaded and links.SUPPORT_URL:
-        parts.append(f'JobPilot is free and open source. <a href="{esc(links.SUPPORT_URL)}" '
-                     f'target="_blank">☕ Buy me a coffee</a> to keep it free.')
+        link = f'<a href="{esc(links.SUPPORT_URL)}" target="_blank">☕ {esc(t("Buy me a coffee"))}</a>'
+        parts.append(t("JobPilot is free and open source. {link} to keep it free.", link=link))
     if not plugins.loaded and links.PRO_URL:
         parts.append(f'<a href="{esc(links.PRO_URL)}" target="_blank">'
-                     f'Pro: cover letters in your own voice</a>')
+                     f'{esc(t("Pro: cover letters in your own voice"))}</a>')
     if parts:
         st.markdown(f'<div class="jp-footer">{" · ".join(parts)}</div>', unsafe_allow_html=True)
 
 
 def _back() -> None:
-    if st.button("Back", key="back_home", icon=":material/arrow_back:", help="Back to your jobs."):
+    if st.button(t("Back"), key="back_home", icon=":material/arrow_back:", help=t("Back to your jobs.")):
         st.switch_page(common.PAGES["home"])
 
 
@@ -76,15 +86,15 @@ def _settings_page() -> None:
     _back()
     settings.render()
     st.divider()
-    with st.expander("Search links"):
+    with st.expander(t("Search links")):
         searches.render()
-    with st.expander("Base CVs"):
+    with st.expander(t("Base CVs")):
         labels = common.profile_labels()
         if labels:
             approved._base_cv_section(labels)
         else:
-            st.caption("Add a job title on the main page first.")
-    with st.expander("Statistics and data"):
+            st.caption(t("Add a job title on the main page first."))
+    with st.expander(t("Statistics and data")):
         stats.render()
 
 
@@ -126,6 +136,7 @@ def main() -> None:
     paths.load_env()
     plugins.load_plugins()
     db.init_db()
+    i18n.start(st.context.locale)
 
     pages = _build_pages()
     common.PAGES.clear()
@@ -135,6 +146,6 @@ def main() -> None:
     st.markdown(CSS, unsafe_allow_html=True)
     _top_line(pages)
     for err in plugins.errors:
-        st.warning(f"An add-on could not be loaded: {err}")
+        st.warning(t("An add-on could not be loaded: {error}", error=err))
     current.run()
     _footer()

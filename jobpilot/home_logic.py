@@ -9,6 +9,7 @@ import re
 from datetime import date
 
 from . import db, llm, paths, search_builder
+from .i18n import t, tn
 
 _BLOCKED = re.compile(r"^Blocked: site=(\S+) label=(.+?)\s*$", re.MULTILINE)
 _FIND = re.compile(r"^Find: listed=(\d+) read=(\d+) scored=(\d+) errors=(\d+)", re.MULTILINE)
@@ -22,20 +23,20 @@ def missing_setup(ai_ok: bool, cv_ok: bool, roles: list, place: str, own_links: 
     links of their own, which work without a job title and a place."""
     missing = []
     if not ai_ok:
-        missing.append("your AI key")
+        missing.append(t("your AI key"))
     if not cv_ok:
-        missing.append("your CV")
+        missing.append(t("your CV"))
     if not own_links:
         if not roles:
-            missing.append("a job title")
+            missing.append(t("a job title"))
         if not (place or "").strip():
-            missing.append("a place")
+            missing.append(t("a place"))
     return missing
 
 
 def and_list(items: list[str]) -> str:
     """"a", "a and b", "a, b and c"."""
-    return " and ".join(filter(None, [", ".join(items[:-1]), items[-1]])) if items else ""
+    return f" {t('and')} ".join(filter(None, [", ".join(items[:-1]), items[-1]])) if items else ""
 
 
 def real_roles() -> list[dict]:
@@ -125,10 +126,10 @@ def shows_suggestions(roles: list[str]) -> bool:
 def data_notice(provider: llm.Provider) -> str:
     """Where the CV goes, in one or two sentences, for the AI in use."""
     if provider.name == "demo" or getattr(provider, "is_local", lambda: False) is True:
-        return "The AI runs on this computer: your CV and your files do not leave it."
+        return t("The AI runs on this computer: your CV and your files do not leave it.")
     preset = getattr(provider, "preset", None)
     name = preset["label"].split(" (")[0] if preset else provider.label
-    return f"Your CV is sent to {name} to score jobs and write CVs. Your files stay on this computer."
+    return t("Your CV is sent to {name} to score jobs and write CVs. Your files stay on this computer.", name=name)
 
 
 # --- AI key ------------------------------------------------------------------------
@@ -148,8 +149,8 @@ def check_key(provider: llm.Provider, key: str) -> str:
     except Exception as exc:
         if any(marker in str(exc).lower() for marker in _REJECTED):
             paths.save_env_value(provider.env_key, old)
-            return "Google did not accept this key. Copy the whole key again and paste it here."
-        return "The key is saved, but it could not be checked. Is your internet connection working?"
+            return t("Google did not accept this key. Copy the whole key again and paste it here.")
+        return t("The key is saved, but it could not be checked. Is your internet connection working?")
     return ""
 
 
@@ -170,7 +171,7 @@ def age_text(job: dict, today: date | None = None) -> str:
         days += max(0, ((today or date.today()) - date.fromisoformat(job["date_found"])).days)
     except (KeyError, TypeError, ValueError):
         pass
-    return "today" if days == 0 else f"{days} day{'s' if days != 1 else ''}"
+    return t("today") if days == 0 else tn(days, "1 day", "{n} days")
 
 
 WEAK_BELOW = 5
@@ -197,31 +198,29 @@ def blocked_sites(log: str) -> list[str]:
     return [label for _, label in _BLOCKED.findall(log or "")]
 
 
-def _plural(n: int, word: str = "job") -> str:
-    return f"{n} {word}{'s' if n != 1 else ''}"
-
-
 def run_summary(log: str) -> tuple[str, str]:
     """(kind, sentence) for a finished find run. kind: "success", "info" or "warning"."""
     log = log or ""
     if "run is already active" in log:
-        return "warning", "A search is already running. Wait for it to finish, then try again."
+        return "warning", t("A search is already running. Wait for it to finish, then try again.")
     found = _FIND.findall(log)
     if not found:
-        return "warning", "The search did not finish. Please try again."
+        return "warning", t("The search did not finish. Please try again.")
     listed, read, scored, errors = (int(x) for x in found[-1])
     reason = _AI_ERROR.search(log)
     if not any((listed, read, scored)):
         if "Could not find Edge or Chrome" in log or "browser did not start" in log:
-            return "warning", "JobPilot could not open a browser. Install Microsoft Edge or Chrome, then try again."
+            return "warning", t("JobPilot could not open a browser. Install Microsoft Edge or Chrome, then try again.")
         if not errors and not blocked_sites(log):
-            return "info", "Stopped." if "you pressed Stop" in log else "No new jobs this time."
-    text = f"{_plural(listed, 'new job')} found, {read} read, {scored} scored."
+            return "info", t("Stopped.") if "you pressed Stop" in log else t("No new jobs this time.")
+    text = tn(listed, "1 new job found, {read} read, {scored} scored.",
+              "{n} new jobs found, {read} read, {scored} scored.", read=read, scored=scored)
     if "you pressed Stop" in log:
-        text = "Stopped. " + text
+        text = t("Stopped.") + " " + text
     if errors:
-        why = reason.group(1).rstrip(".") if reason else "the AI did not answer"
-        return "warning", f"{text} {_plural(errors, 'problem')} while scoring: {why}."
+        why = reason.group(1).rstrip(".") if reason else t("the AI did not answer")
+        return "warning", text + " " + tn(errors, "1 problem while scoring: {why}.",
+                                           "{n} problems while scoring: {why}.", why=why)
     return "success", text
 
 
@@ -231,10 +230,10 @@ def cv_failure(output: str) -> str:
     text = found.group(1) if found else ""
     low = text.lower()
     if "quota" in low or "429" in low or "rate limit" in low:
-        return "The AI limit is reached. Try again later."
+        return t("The AI limit is reached. Try again later.")
     if "key" in low:
-        return "The AI key was not accepted. Check it under Settings."
-    return text[:200] or "The AI did not return a CV."
+        return t("The AI key was not accepted. Check it under Settings.")
+    return text[:200] or t("The AI did not return a CV.")
 
 
 def cv_display_name(path: str) -> str:

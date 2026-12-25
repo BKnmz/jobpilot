@@ -12,7 +12,7 @@ import re
 import time
 from datetime import date
 
-from . import db, languages, paths, plugins
+from . import db, i18n, languages, paths, plugins
 
 TASKS = ("write", "score")
 RETRY_DELAY = 15     # seconds before the first retry; doubles each time
@@ -941,7 +941,7 @@ ROLE PROFILES (pick the id whose focus dominates the job description):
 {profile_lines}
 
 JSON format:
-{{"score": <integer 1-10>, "reason": "<max 15 words>", "role_profile": <id from the list>,
+{{"score": <integer 1-10>, "reason": "<max 15 words, in {languages.get(i18n.language()).name}>", "role_profile": <id from the list>,
  "matched": ["<requirement the CV clearly covers>", ...],
  "missing": ["<requirement the CV does not show>", ...]}}
 

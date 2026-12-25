@@ -6,12 +6,13 @@ import os
 import streamlit as st
 
 from ... import cv_import, db, home_logic, llm, paths, portals, search_builder
+from ...i18n import later, t
 from .. import common
 from ..common import cv_is_unchanged_sample, md_escape
 
 OTHER_COUNTRY = "XX"
-_CHANGE_HELP = {"edit_you": "Change your AI key or replace your CV.",
-                "edit_looking": "Change the job titles or the place."}
+_CHANGE_HELP = {"edit_you": later("Change your AI key or replace your CV."),
+                "edit_looking": later("Change the job titles or the place.")}
 
 
 def ai_ready() -> bool:
@@ -33,14 +34,14 @@ def _folded(title: str, summary: str, edit_key: str, note: str = "") -> None:
                       horizontal_alignment="distribute"):
         note = f"  \n:small[{note}]" if note else ""
         st.markdown(f":green[:material/check:] **{title}** &nbsp; {summary}{note}", width="content")
-        st.button("Change", key=f"change_{edit_key}", type="tertiary", on_click=_set, args=(edit_key, True),
-                  help=_CHANGE_HELP[edit_key])
+        st.button(t("Change"), key=f"change_{edit_key}", type="tertiary", on_click=_set, args=(edit_key, True),
+                  help=t(_CHANGE_HELP[edit_key]))
 
 
 def _done_button(edit_key: str) -> None:
     if st.session_state.get(edit_key):
-        st.button("Done", key=f"done_{edit_key}", on_click=_set, args=(edit_key, False),
-                  help="Folds this section again. Your changes are already saved.")
+        st.button(t("Done"), key=f"done_{edit_key}", on_click=_set, args=(edit_key, False),
+                  help=t("Folds this section again. Your changes are already saved."))
 
 
 # --- You ---------------------------------------------------------------------------
@@ -56,33 +57,33 @@ def _save_key() -> None:
 
 def _notice_seen() -> bool:
     """Whether the user has seen where the CV goes, for the AI in use now."""
-    return db.get_setting("data_notice_seen") == home_logic.data_notice(llm.active_provider())
+    return db.get_setting("data_notice_seen") == llm.active_provider().name
 
 
 def _ai_part() -> None:
     provider = llm.active_provider()
     if provider.name != "gemini" and provider.available():
-        st.markdown(f":green[:material/check:] AI: {md_escape(provider.label)}")
+        st.markdown(":green[:material/check:] " + t("AI: {name}", name=md_escape(provider.label)))
     else:
         gemini = llm.providers()["gemini"]
         if "home_key" not in st.session_state:
             st.session_state["home_key"] = gemini.api_key()
-        st.caption("JobPilot uses Google's AI to rate jobs and write CVs. "
-                   "It needs a free key, a kind of password.")
-        st.text_input("Free Gemini key", type="password", key="home_key", on_change=_save_key,
-                      placeholder="Paste your key here and press Enter", autocomplete="off",
-                      help="Saved on this computer and only used to call Google's AI.")
+        st.caption(t("JobPilot uses Google's AI to rate jobs and write CVs. "
+                   "It needs a free key, a kind of password."))
+        st.text_input(t("Free Gemini key"), type="password", key="home_key", on_change=_save_key,
+                      placeholder=t("Paste your key here and press Enter"), autocomplete="off",
+                      help=t("Saved on this computer and only used to call Google's AI."))
         error = st.session_state.get("key_error")
         if error:
             st.error(error)
         elif gemini.api_key():
             works = st.session_state.get("key_checked")
-            st.markdown(f":green[:material/check:] {'The key works.' if works else 'Your key is saved.'}")
+            st.markdown(":green[:material/check:] " + (t("The key works.") if works else t("Your key is saved.")))
     with st.container(horizontal=True, vertical_alignment="center", key="ai_links"):
         if provider.name == "gemini":
-            st.markdown(f"[Get a free key]({llm.providers()['gemini'].key_url})", width="content")
-        st.page_link(common.PAGES["settings"], label="Use another AI", width="content",
-                     help="Settings: OpenAI, Mistral and others, or an AI on your own computer.")
+            st.markdown(f"[{t('Get a free key')}]({llm.providers()['gemini'].key_url})", width="content")
+        st.page_link(common.PAGES["settings"], label=t("Use another AI"), width="content",
+                     help=t("Settings: OpenAI, Mistral and others, or an AI on your own computer."))
 
 
 def _import(uploaded) -> None:
@@ -92,7 +93,7 @@ def _import(uploaded) -> None:
         st.session_state["cv_error"] = str(exc)
     else:
         if text.strip() == paths.SAMPLE_CV.read_text(encoding="utf-8").strip():
-            st.session_state["cv_error"] = "That is the example CV. Drop in your own."
+            st.session_state["cv_error"] = t("That is the example CV. Drop in your own.")
         else:
             cv_import.save_master_cv(text)
             cv_import.fill_empty_contact(text)
@@ -103,14 +104,14 @@ def _import(uploaded) -> None:
 def _cv_part() -> None:
     notice = home_logic.data_notice(llm.active_provider())
     st.caption(md_escape(notice))
-    if db.get_setting("data_notice_seen") != notice:
-        db.set_setting("data_notice_seen", notice)
+    if not _notice_seen():
+        db.set_setting("data_notice_seen", llm.active_provider().name)
     if cv_ready():
         st.markdown(f":green[:material/check:] CV: {md_escape(home_logic.cv_display_name(db.get_cv_path()))}")
     number = st.session_state.get("home_cv_n", 0)
-    label = "Replace your CV" if cv_ready() else "Your CV (Word, PDF or text)"
+    label = t("Replace your CV") if cv_ready() else t("Your CV (Word, PDF or text)")
     uploaded = st.file_uploader(label, type=list(cv_import.SUPPORTED), key=f"home_cv_{number}",
-                                help="Saved as soon as you drop it in. The CVs JobPilot writes are based on it.")
+                                help=t("Saved as soon as you drop it in. The CVs JobPilot writes are based on it."))
     if uploaded is not None:
         _import(uploaded)
         st.session_state["home_cv_n"] = number + 1
@@ -125,10 +126,10 @@ def you_section() -> None:
         complete = False              # job titles are only suggested once the user saw where the CV goes
     if complete and not st.session_state.get("edit_you"):
         name = md_escape(home_logic.cv_display_name(db.get_cv_path()))
-        _folded("You", f"CV: {name}", "edit_you")
+        _folded(t("You"), f"CV: {name}", "edit_you")
         return
     with st.container(border=True):
-        st.markdown("**You**")
+        st.markdown(t("**You**"))
         _ai_part()
         _cv_part()
         _done_button("edit_you")
@@ -168,7 +169,7 @@ def _suggest() -> None:
     if st.session_state.get("suggest_failed", ("",))[0] == digest:
         return
     try:
-        with st.spinner("Reading your CV to suggest job titles..."):
+        with st.spinner(t("Reading your CV to suggest job titles...")):
             home_logic.suggest_roles()
     except Exception as exc:
         st.session_state["suggest_failed"] = (digest, llm.redact(str(exc), llm.active_provider())[:200])
@@ -180,7 +181,7 @@ def _sites_line() -> str:
     for search in db.get_active_searches():
         portal = portals.BY_NAME.get(search["platform"])
         sites.add(portal.label if portal else (search["platform"] or "").capitalize())
-    return f"Searches: {md_escape(', '.join(sorted(sites)))}" if sites else ""
+    return t("Searches: {sites}", sites=md_escape(", ".join(sorted(sites)))) if sites else ""
 
 
 def looking_section() -> None:
@@ -189,34 +190,34 @@ def looking_section() -> None:
     place = db.get_setting("search_place")
     asks_country = _needs_country(place) and not db.get_setting("search_country")
     if roles and place and not asks_country and not st.session_state.get("edit_looking"):
-        _folded("Looking for", md_escape(f"{', '.join(roles)} in {place}"), "edit_looking", _sites_line())
+        _folded(t("Looking for"), md_escape(t("{jobs} in {place}", jobs=", ".join(roles), place=place)), "edit_looking", _sites_line())
         return
     with st.container(border=True):
-        st.markdown("**Looking for**")
+        st.markdown(t("**Looking for**"))
         if st.session_state.get("suggest_failed"):
-            st.warning(f"Job titles could not be suggested: {st.session_state['suggest_failed'][1]} "
-                       "Type them yourself, or try again.")
-            st.button("Try again", key="suggest_again", on_click=st.session_state.pop, args=("suggest_failed",),
-                      help="Asks the AI again for job titles that fit your CV.")
+            st.warning(t("Job titles could not be suggested: {error} Type them yourself, or try again.",
+                         error=st.session_state["suggest_failed"][1]))
+            st.button(t("Try again"), key="suggest_again", on_click=st.session_state.pop, args=("suggest_failed",),
+                      help=t("Asks the AI again for job titles that fit your CV."))
         known = [p["name"] for p in db.get_role_profiles(active_only=False)
                  if p["name"] != paths.SAMPLE_PROFILE_NAME]
         st.session_state["home_roles"] = roles
         if home_logic.shows_suggestions(roles):
-            st.caption("Suggested from your CV. Remove what does not fit, or add your own.")
-        st.multiselect("Job titles", known, key="home_roles", accept_new_options=True, on_change=_save_roles,
-                       placeholder="Type a job title and press Enter",
-                       help="JobPilot searches for each of these titles. Fewer titles are faster.")
+            st.caption(t("Suggested from your CV. Remove what does not fit, or add your own."))
+        st.multiselect(t("Job titles"), known, key="home_roles", accept_new_options=True, on_change=_save_roles,
+                       placeholder=t("Type a job title and press Enter"),
+                       help=t("JobPilot searches for each of these titles. Fewer titles are faster."))
         if "home_place" not in st.session_state:
             st.session_state["home_place"] = place
-        st.text_input("City or country", key="home_place", on_change=_save_place,
-                      placeholder="e.g. Berlin, Spain or Remote",
-                      help="Where the job should be. It also decides which job sites are searched.")
+        st.text_input(t("City or country"), key="home_place", on_change=_save_place,
+                      placeholder=t("e.g. Berlin, Spain or Remote"),
+                      help=t("Where the job should be. It also decides which job sites are searched."))
         if _needs_country(place):
-            names = {**search_builder.country_names(), OTHER_COUNTRY: "Another country"}
+            names = {**{code: t(name) for code, name in search_builder.country_names().items()}, OTHER_COUNTRY: t("Another country")}
             saved = db.get_setting("search_country")
-            st.selectbox("Which country is that?", list(names), format_func=names.get, key="home_country",
+            st.selectbox(t("Which country is that?"), list(names), format_func=names.get, key="home_country",
                          index=list(names).index(saved) if saved in names else None, on_change=_save_country,
-                         placeholder="Choose a country", help="Decides which job sites are searched.")
+                         placeholder=t("Choose a country"), help=t("Decides which job sites are searched."))
         if line := _sites_line():
             st.caption(line)
         _done_button("edit_looking")

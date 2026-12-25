@@ -7,6 +7,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import db, paths
+from .i18n import t
 
 SUPPORTED = ("docx", "pdf", "md", "txt")
 
@@ -41,7 +42,7 @@ def extract_text(filename: str, data: bytes) -> str:
     """Return the text of an uploaded CV. Raises CVImportError for empty or unreadable files."""
     ext = Path(filename).suffix.lower().lstrip(".")
     if ext not in SUPPORTED:
-        raise CVImportError(f"Unsupported file type '.{ext}'. Use .docx, .pdf, .md or .txt.")
+        raise CVImportError(t("Unsupported file type '.{ext}'. Use .docx, .pdf, .md or .txt.", ext=ext))
     try:
         if ext == "docx":
             text = _from_docx(data)
@@ -52,14 +53,14 @@ def extract_text(filename: str, data: bytes) -> str:
     except CVImportError:
         raise
     except UnicodeDecodeError as exc:
-        raise CVImportError("The file is not UTF-8 text. Save it as UTF-8 and try again.") from exc
+        raise CVImportError(t("The file is not UTF-8 text. Save it as UTF-8 and try again.")) from exc
     except Exception as exc:
-        raise CVImportError(f"Could not read {filename}: {exc}") from exc
+        raise CVImportError(t("Could not read {file}: {error}", file=filename, error=exc)) from exc
     text = text.strip()
     if not text:
-        hint = " It may be a scanned image; export a text-based PDF or paste the text into a .txt file." \
+        hint = t("It may be a scanned image; export a text-based PDF or paste the text into a .txt file.") \
             if ext == "pdf" else ""
-        raise CVImportError(f"No text found in {filename}.{hint}")
+        raise CVImportError(f"{t('No text found in {file}.', file=filename)} {hint}".strip())
     return text
 
 
