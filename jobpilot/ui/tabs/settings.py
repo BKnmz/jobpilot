@@ -4,7 +4,7 @@ from urllib.parse import urlparse
 
 import streamlit as st
 
-from ... import cv_import, db, home_logic, languages, llm, paths
+from ... import browser, cv_import, db, home_logic, languages, llm, paths
 from ...i18n import later, t, tn
 from .. import common
 from ..common import cv_is_unchanged_sample, flash, forget, kept, md_escape, show_flash
@@ -459,6 +459,18 @@ def _profiles_section() -> None:
         _profile_form(None)
 
 
+def _browser_section() -> None:
+    st.subheader(t("Browser"))
+    names = {"own": t("The browser I have open, with my logins"), "separate": t("A separate JobPilot window")}
+    mode = st.radio(t("Where JobPilot reads the job sites"), list(names), format_func=names.get, key="browser_mode",
+                    index=0 if browser.own_window() else 1,
+                    help=t("In your own browser, JobPilot opens tabs of its own and closes them at the end. In a "
+                           "separate window you log in to the job sites once more."))
+    if mode != ("own" if browser.own_window() else "separate"):
+        db.set_setting("browser_mode", mode)
+        st.rerun()
+
+
 def render() -> None:
     st.header(t("Settings"))
     show_flash("settings")
@@ -467,5 +479,7 @@ def render() -> None:
     _cv_section()
     st.divider()
     _ai_section()
+    st.divider()
+    _browser_section()
     st.divider()
     _profiles_section()

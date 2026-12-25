@@ -1,7 +1,7 @@
 """The one page: You, Looking for, Find jobs, the jobs, My applications."""
 import streamlit as st
 
-from ... import db, home_logic, stopflag
+from ... import browser, db, home_logic, stopflag
 from ...i18n import t
 from .. import common, cv_queue
 from ..common import md_escape, show_flash
@@ -31,6 +31,8 @@ def _progress() -> None:
         parts.append(t("Reading {n}/{total}", n=progress["done"], total=progress["total"]))
     if progress and "scored" in progress:
         parts.append(t("Scored {n}/{total}", n=progress["scored"], total=progress["score_total"]))
+    if log.rstrip().rpartition("\n")[2].startswith(browser.WAITING):
+        st.info(t("Your browser asks whether JobPilot may connect. Click **Allow** there."), icon=":material/touch_app:")
     if stopflag.stop_requested():
         parts = [t("Stopping after the current job...")]
     with st.container(horizontal=True, vertical_alignment="center", horizontal_alignment="distribute"):
@@ -73,31 +75,71 @@ def _run_result() -> list[str]:
     return blocked
 
 
+def _use_separate_window() -> None:
+    db.set_setting("browser_mode", "separate")
+
+
+def _watch_switch(before: str) -> None:
+    """Redraws the page as soon as the user has turned the switch on."""
+    if browser.find()[0] != before:
+        st.rerun()
+
+
+def _browser_ready() -> bool:
+    """True when JobPilot can use the user's browser. Else shows how to allow it, once."""
+    if not browser.own_window():
+        return True
+    state, found = browser.find()
+    if state in (browser.READY, browser.CLOSED):
+        return True
+    if state == browser.MISSING:
+        st.warning(t("JobPilot could not open a browser. Install Microsoft Edge or Chrome, then try again."))
+        return False
+    with st.container(border=True):
+        st.markdown(t("**One time only: let JobPilot use your {browser}**", browser=found.label))
+        st.markdown(t("JobPilot then works in the window you already have open, with your logins."))
+        st.markdown(t("1. Copy this address into a new tab of {browser}:", browser=found.label))
+        st.code(found.switch_address, language=None)
+        st.markdown(t("2. Tick **Allow remote debugging for this browser instance**, then come back here."))
+        st.caption(t("At each search, {browser} asks whether JobPilot may connect, and you click Allow. While it is "
+                     "connected, {browser} gives JobPilot access to all your tabs and logins. JobPilot uses only the "
+                     "tabs it opens itself and the ones you pick. Untick the box to end this.", browser=found.label))
+        st.button(t("Use a separate window instead"), key="separate_window", on_click=_use_separate_window,
+                  help=t("JobPilot opens a browser window of its own. You log in to the job sites there once. "
+                         "You can change this in Settings."))
+    st.fragment(_watch_switch, run_every=2.0)(state)
+    return False
+
+
 def _find_section() -> bool:
     """The big button and the result of the last run. Returns True when everything is set up."""
     missing = home_logic.missing_setup(home_setup.ai_ready(), home_setup.cv_ready(), home_logic.real_roles(),
                                        db.get_setting("search_place"), home_logic.has_own_links())
     running = common.scrape_running()
     blocked = [] if running else home_logic.blocked_sites(st.session_state.get("run_log", ""))
+    browser_ok = bool(missing) or running or _browser_ready()      # first things first: one hint at a time
     with st.container(horizontal_alignment="center"):
         st.button(t("Find jobs"), key="find_jobs", type="secondary" if blocked else "primary", width=280,
-                  disabled=bool(missing) or running, on_click=_start_find, args=(True,), icon=":material/search:",
+                  disabled=bool(missing) or running or not browser_ok, on_click=_start_find, args=(True,), icon=":material/search:",
                   help=t("Searches the job sites, reads the best matches and scores them against your CV."))
         if missing:
             st.caption(t("First add {what}.", what=md_escape(home_logic.and_list(missing))), width="content")
+        elif browser.own_window():
+            st.caption(t("Works in your open browser, in tabs of its own that are closed at the end."), width="content")
         else:
             st.caption(t("Opens a browser window. Job sites may ask you to log in."), width="content")
     if not running and _run_result():
         with st.container(horizontal_alignment="center"):
-            st.button(t("Continue"), key="continue_run", type="primary", width=280, disabled=bool(missing),
+            st.button(t("Continue"), key="continue_run", type="primary", width=280, disabled=not browser_ok or bool(missing),
                       on_click=_start_find, help=t("Carries on with the search once you have logged in."))
-    return not missing
+    return not missing and browser_ok
 
 
 def _add_yourself() -> None:
     with st.expander(t("Add a job yourself"), key="add_job"):
-        if st.button(t("Open the browser"), key="open_browser",
-                     help=t("Opens the browser window that JobPilot can read. Open the job page there.")):
+        if not browser.own_window() and st.button(
+                t("Open the browser"), key="open_browser",
+                help=t("Opens the browser window that JobPilot can read. Open the job page there.")):
             common.start_module("jobpilot.scraper", ["--open"])
         scrape.add_job_controls(common.scrape_running())
 

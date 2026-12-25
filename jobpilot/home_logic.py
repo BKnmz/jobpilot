@@ -8,7 +8,7 @@ import os
 import re
 from datetime import date
 
-from . import db, llm, paths, search_builder
+from . import browser, db, llm, paths, search_builder
 from .i18n import t, tn
 
 _BLOCKED = re.compile(r"^Blocked: site=(\S+) label=(.+?)\s*$", re.MULTILINE)
@@ -226,6 +226,8 @@ def run_summary(log: str) -> tuple[str, str]:
     log = log or ""
     if "run is already active" in log:
         return "warning", t("A search is already running. Wait for it to finish, then try again.")
+    if browser.REFUSED in log:
+        return "warning", t("Your browser did not let JobPilot connect. Start again and click **Allow** when it asks.")
     found = _FIND.findall(log)
     if not found:
         return "warning", t("The search did not finish. Please try again.")

@@ -1,7 +1,7 @@
 """Add a job yourself: from an open browser tab, a link or pasted text (part of the main page)."""
 import streamlit as st
 
-from ... import db, languages, llm
+from ... import browser, db, languages, llm
 from ...i18n import t, tn
 from .. import common
 from ..common import flash, forget, kept, md_escape
@@ -18,7 +18,7 @@ def _add_messages(added: dict) -> None:
         st.warning(t("The AI found no single job posting on that page (a list of jobs or another kind of page). "
                    "Open the page of one job and try again."))
     elif not added["tabs"]:
-        st.warning(t("No open tab with a job page was found. Open the job page in the JobPilot browser first. "
+        st.warning(t("No open tab with a job page was found. Open the job page in the browser first. "
                    "Pages of LinkedIn, Indeed, StepStone, Kariyer.net and InfoJobs are read by "
                    "**Find jobs**, not by this button."))
     else:
@@ -32,7 +32,7 @@ def _paste_job(running: bool, lang: str) -> None:
     n = st.session_state.get("paste_job_n", 0)
     st.markdown(t("**Paste a job**"))
     url_in = kept(st.text_input, t("Link of the job (optional)"), f"paste_url_{n}", placeholder="https://...",
-                  help=t("With only a link, JobPilot opens the page in its browser and reads it."))
+                  help=t("With only a link, JobPilot opens the page in the browser and reads it."))
     text_in = kept(st.text_area, t("Text of the job posting"), f"paste_text_{n}", height=160,
                    placeholder=t("Paste the whole posting here. Needed when the site cannot be opened by JobPilot."),
                    help=t("The AI finds the title, the company and the description in it."))
@@ -68,8 +68,10 @@ def _paste_job(running: bool, lang: str) -> None:
         else:
             st.error(t("The text is too short to be a job posting."))
     elif not common.browser_running():
-        st.error(t("No browser is open. Click **Open the browser** so JobPilot can open the link, "
-                 "or paste the text of the job as well."))
+        st.error(t("JobPilot cannot reach your browser. Open it, or paste the text of the job as well.")
+                 if browser.own_window() else
+                 t("No browser is open. Click **Open the browser** so JobPilot can open the link, "
+                   "or paste the text of the job as well."))
     else:
         st.session_state.pop("scrape_log", None)
         common.start_scrape(["--add-url", url, "--lang", lang])
@@ -86,7 +88,7 @@ def _tab_offer(running: bool, lang: str) -> None:
     if offer is None:
         return
     if not offer:
-        st.info(t("No open tab to offer. Open the job page in the JobPilot browser first. Pages of "
+        st.info(t("No open tab to offer. Open the job page in the browser first. Pages of "
                 "LinkedIn, Indeed, StepStone, Kariyer.net and InfoJobs are read by **Find jobs**; "
                 "mail, bank and account pages are never offered."))
         return
@@ -125,10 +127,13 @@ def add_job_controls(running: bool) -> None:
                 help=t("The language JobPilot writes your CV in for these jobs."))
     if st.button(t("➕ Add the job from my open tab(s)"), width="stretch", disabled=running, key="add_open_tabs",
                  help=t("Shows the open tabs that are not LinkedIn, Indeed, StepStone, Kariyer.net or InfoJobs pages "
-                      "(and not mail, bank or account pages). You pick the tabs; only those are read. "
-                      "Needs the JobPilot browser.")):
+                      "(and not mail, bank or account pages). You pick the tabs; only those are read.")):
         st.session_state.pop("scrape_log", None)
         with st.spinner(t("Looking at the open tabs ...")):
-            st.session_state["tab_offer"] = common.list_candidate_tabs()
+            try:
+                st.session_state["tab_offer"] = common.list_candidate_tabs()
+            except browser.BrowserError:
+                st.session_state.pop("tab_offer", None)
+                st.warning(t("Your browser did not let JobPilot connect. Start again and click **Allow** when it asks."))
     _tab_offer(running, lang)
     _paste_job(running, lang)

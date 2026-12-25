@@ -126,7 +126,16 @@ def _score_while_reading(reading_done: threading.Event, older: set[int], totals:
 
 
 def _read(top_n: int, blocked: set[str]) -> bool:
-    """Open, list and read. False when the browser cannot be used."""
+    """Open, list and read over one connection. False when the browser cannot be used."""
+    if not db.get_active_searches():
+        return _read_searches(top_n, blocked)              # nothing to open: no browser needed
+    if not scraper.start_browser():
+        return False
+    with scraper.browser_session():
+        return _read_searches(top_n, blocked)
+
+
+def _read_searches(top_n: int, blocked: set[str]) -> bool:
     if not scraper.open_missing_searches(blocked):
         return False
     if stopflag.stop_requested():

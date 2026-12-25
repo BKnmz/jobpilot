@@ -30,7 +30,7 @@ JobPilot takes the repetitive work out of job hunting. Everything is on one page
 |------|-------------|
 | 👤 **You** | Drop in your CV (.docx, .pdf, .md or .txt). Your contact details are taken from it. |
 | 📍 **Looking for** | The AI suggests job titles from your CV. Change them and add a place. |
-| 🔍 **Find jobs** | JobPilot opens the matching job sites in its own browser window, reads the best new jobs and scores each one from 1 to 10 against your CV. |
+| 🔍 **Find jobs** | JobPilot opens the matching job sites in tabs of your open browser, reads the best new jobs and scores each one from 1 to 10 against your CV. |
 | 📄 **Create CV** | The AI writes a CV for the job, based on yours, in English, German, Spanish or Turkish. Download it as a Word file. |
 | 📤 **My applications** | Send the application yourself and click **I applied**. JobPilot reminds you to follow up. |
 
@@ -176,12 +176,12 @@ python -m pytest                                # run the tests
 
 | Site | Searched automatically | How it is read |
 |------|------------------------|----------------|
-| LinkedIn | everywhere | needs your LinkedIn login in the JobPilot browser |
+| LinkedIn | everywhere | needs your LinkedIn login in the browser |
 | StepStone | places in Germany | reads the first result page |
 | InfoJobs | places in Spain | up to 3 result pages |
 | Kariyer.net | cities in Turkey | often shows a "press and hold" check; JobPilot then stops and asks you to solve it. Reading its job pages is not tested yet |
 | Indeed | no, add a link | up to 3 result pages |
-| Any other job page | no | **Add a job yourself**: open the job in the JobPilot browser, or paste its link or text. The AI finds title, company, location and description |
+| Any other job page | no | **Add a job yourself**: open the job in the browser, or paste its link or text. The AI finds title, company, location and description |
 
 Only jobs from the past week are searched by default. JobPilot ranks the titles it finds by your keywords
 and reads the best 15 jobs per run; **Read more** reads the next ones.
@@ -189,12 +189,19 @@ and reads the best 15 jobs per run; **Read more** reads the next ones.
 To search with your own filters, run the search on the job site, copy the address from the browser and add
 it under **Settings → Search links**. A site you do not want can be switched off there.
 
+**Your browser.** JobPilot works in the Edge or Chrome you already have open (version 144 or newer), so your
+logins are there. Allow it once: open `edge://inspect/#remote-debugging` (Chrome: `chrome://inspect/#remote-debugging`)
+and tick "Allow remote debugging for this browser instance". The browser then asks you at each search; click
+**Allow**. While connected, the browser gives JobPilot access to all tabs and logins of that profile. JobPilot uses
+only the tabs it opens itself, which it closes at the end, and the ones you pick. If you do not want that, choose
+**A separate JobPilot window** under **Settings → Browser** and log in to the job sites there once.
+
 With **Add a job yourself**, only the browser tabs you tick are read. Mail, bank and account pages are never
 offered.
 
 Every site is read at a human pace (2 to 5 seconds between steps, at most 40 job reads per run). If a site
 asks for a login, shows a captcha or an "access denied" page, JobPilot stops for that site and tells you.
-Solve it yourself in the browser window, then click **Continue**. JobPilot never works around it.
+Solve it yourself in the open tab, then click **Continue**. JobPilot never works around it.
 
 Some sites, LinkedIn among them, do not allow automated tools in their terms. You are responsible for how
 you use JobPilot there, and the risk is on your own account.

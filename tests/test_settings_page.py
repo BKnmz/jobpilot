@@ -47,7 +47,7 @@ def test_settings_opens_in_every_language(code, profiles, fake_llm, master_cv):
     db.insert_search("linkedin", profiles[0]["id"], LINKEDIN, "Mine", "en")
     at = open_settings()
     assert [h.value for h in at.subheader] == [i18n.t(x) for x in (
-        "Contact details", "Your CV and CV languages", "AI", "Job titles")]
+        "Contact details", "Your CV and CV languages", "AI", "Browser", "Job titles")]
     assert [e.label for e in at.expander][-1] == i18n.t("Your data")
 
 

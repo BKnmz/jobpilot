@@ -7,6 +7,7 @@ from pathlib import Path
 _TMP_HOME = tempfile.mkdtemp(prefix="jobpilot_test_")
 os.environ["JOBPILOT_HOME"] = _TMP_HOME
 os.environ["JOBPILOT_DISABLE_PLUGINS"] = "1"
+os.environ["JOBPILOT_BROWSER_MODE"] = "separate"     # no test may look at the browser of whoever runs it
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import pytest  # noqa: E402

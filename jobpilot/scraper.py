@@ -1,6 +1,10 @@
 """
 scraper.py — Edge-based job scraper using remote debugging (CDP).
 
+JobPilot normally works in the browser the user has open (browser.py): the find run opens its own tabs
+there and closes them at the end. The steps below describe the other mode, a separate window
+(setting browser_mode = "separate", or JOBPILOT_BROWSER_MODE=separate).
+
 Flow:
   1. UI clicks "Open Browser" → python scraper.py --open
      - Launches Edge with remote debugging on port 9222
@@ -35,6 +39,7 @@ Usage:
 """
 
 import argparse
+import contextlib
 import os
 import subprocess
 import sys
@@ -47,6 +52,7 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeout, sync_playwrig
 from urllib.parse import urlparse
 
 from . import linkedin as li
+from . import browser as own_browser
 from . import db, paths, portals, prerank, stopflag
 from .portals import base as pbase
 from .portals import stepstone as ss
@@ -132,7 +138,9 @@ def _already_exists(source_url: str) -> bool:
 
 
 def _is_edge_running() -> bool:
-    """Check if Edge is already running with remote debugging on our port."""
+    """The browser JobPilot uses can be reached: the user's own one, or our window on our port."""
+    if own_browser.own_window():
+        return own_browser.find()[0] == own_browser.READY
     try:
         r = requests.get(f"{CDP_URL}/json/version", timeout=2)
         return r.status_code == 200
@@ -204,6 +212,86 @@ def _scroll_linkedin_panel(page, max_rounds=25, pause=1.5) -> list[str]:
 
 
 # ---------------------------------------------------------------------------
+# The connection to the browser
+# ---------------------------------------------------------------------------
+
+_SESSION = None                  # the open connection of this process
+_OWN_TABS: list = []             # tabs JobPilot opened in the user's own window
+
+
+@contextlib.contextmanager
+def browser_session():
+    """The connection to the browser. Steps inside one session share it, because the user's own browser
+    asks for permission at every new connection. In that browser the tabs JobPilot opened are closed at
+    the end, except one per site that waits for a login or security check."""
+    global _SESSION
+    if _SESSION is not None:
+        yield _SESSION
+        return
+    own = own_browser.own_window()
+    with sync_playwright() as pw:
+        _SESSION = own_browser.connect(pw) if own else pw.chromium.connect_over_cdp(CDP_URL)
+        try:
+            yield _SESSION
+        finally:
+            _close_own_tabs()
+            _SESSION = None
+
+
+def _pages(browser) -> list:
+    """The tabs a run may use. In the user's own window only those JobPilot opened: their other tabs are
+    never read, reloaded or closed."""
+    pages = _OWN_TABS if own_browser.own_window() else [p for ctx in browser.contexts for p in ctx.pages]
+    return [p for p in pages if not p.is_closed()]
+
+
+def _new_tab(browser):
+    if not own_browser.own_window():
+        return browser.contexts[0].new_page()
+    page = own_browser.new_tab(browser)
+    _OWN_TABS.append(page)
+    return page
+
+
+def _close_own_tabs() -> None:
+    kept = set()
+    for page in _OWN_TABS:
+        try:
+            portal = portals.for_url(page.url)
+            if portal and portal.name not in kept and _block_reason(page, portal):
+                kept.add(portal.name)
+            else:
+                page.close()
+        except Exception:                            # closed by the user, or the connection is gone
+            pass
+    _OWN_TABS.clear()
+
+
+def start_browser() -> bool:
+    """Make sure the browser can be reached; start it if needed. False when it cannot be used."""
+    if _is_edge_running():
+        return True
+    if own_browser.own_window():
+        state, found = own_browser.find()
+        if state == own_browser.MISSING:
+            print("Could not find Edge or Chrome.")
+            return False
+        if state == own_browser.SWITCH_OFF:
+            print(f"The switch for JobPilot is off in {found.label}: {found.switch_address}")
+            return False
+        own_browser.start(found)
+    elif not _launch_browser([]):
+        return False
+    deadline = time.time() + BROWSER_WAIT_SECONDS
+    while not _is_edge_running():
+        if time.time() >= deadline:
+            print("The browser did not start in time.")
+            return False
+        time.sleep(0.5)
+    return True
+
+
+# ---------------------------------------------------------------------------
 # Step 1 — Open browser
 # ---------------------------------------------------------------------------
 
@@ -223,6 +311,10 @@ def _launch_browser(urls: list[str]) -> bool:
         f"--user-data-dir={EDGE_PROFILE_DIR}",
         "--no-first-run",
         "--no-default-browser-check",
+        # Edge would sign this window in to the Windows account and start the user's extensions in it
+        "--disable-extensions",
+        "--disable-sync",
+        "--disable-features=msImplicitSignin",
     ] + urls
 
     subprocess.Popen(cmd)
@@ -311,25 +403,16 @@ def open_missing_searches(blocked: set[str]) -> bool:
     if not searches:
         print("No searches are set up yet, so there is nothing new to list.")
         return True
-    if not _is_edge_running():
-        if not _launch_browser([]):
-            return False
-        deadline = time.time() + BROWSER_WAIT_SECONDS
-        while not _is_edge_running():
-            if time.time() >= deadline:
-                print("The browser did not start in time.")
-                return False
-            time.sleep(0.5)
+    if not start_browser():
+        return False
 
-    with sync_playwright() as pw:
-        browser = pw.chromium.connect_over_cdp(CDP_URL)
+    with browser_session() as browser:
         if not browser.contexts:
             print("No browser context found.")
             return False
-        ctx = browser.contexts[0]
         fresh = []                                   # tabs loaded in this run
         in_use = {portal.name for s in searches if (portal := portals.for_url(s["search_url"]))}
-        for page in [p for c in browser.contexts for p in c.pages if not p.is_closed()]:
+        for page in _pages(browser):
             portal = portals.for_url(page.url)
             if not portal or portal.name not in in_use:
                 continue
@@ -356,8 +439,8 @@ def open_missing_searches(blocked: set[str]) -> bool:
             site = portal.name if portal else urlparse(url).netloc
             if site in blocked or site in slow:
                 continue
-            tabs = [p for c in browser.contexts for p in c.pages if not p.is_closed()
-                    and (p.url.split("#")[0] == url.split("#")[0] or _match_search(p.url, [s], strict=True))
+            tabs = [p for p in _pages(browser)
+                    if (p.url.split("#")[0] == url.split("#")[0] or _match_search(p.url, [s], strict=True))
                     and (_on_later_page(url) or not _on_later_page(p.url))]
             if tabs and (portal is None or any(p in fresh for p in tabs)):
                 continue
@@ -369,7 +452,7 @@ def open_missing_searches(blocked: set[str]) -> bool:
             print(f"Opening search: {s['label']}", flush=True)
             page = tabs[0] if tabs else None
             try:
-                page = page or ctx.new_page()
+                page = page or _new_tab(browser)
                 fresh.append(page)
                 response = page.goto(url, wait_until="domcontentloaded", timeout=25_000)
             except Exception as e:
@@ -388,6 +471,9 @@ def open_missing_searches(blocked: set[str]) -> bool:
 
 def open_browser():
     """Launch Edge with remote debugging and open new (never-opened) search tabs."""
+    if own_browser.own_window():
+        print("JobPilot uses the browser you have open. Open any page there yourself.")
+        return
     new_searches = get_unopened_searches()
     if new_searches:
         searches_to_open = new_searches
@@ -413,8 +499,7 @@ def open_browser():
         print("Edge is already running with remote debugging.")
         print("Opening new tabs in the existing window...")
         try:
-            with sync_playwright() as pw:
-                browser = pw.chromium.connect_over_cdp(CDP_URL)
+            with browser_session() as browser:
                 ctx = browser.contexts[0] if browser.contexts else None
                 if ctx:
                     for url in urls_to_open:
@@ -449,6 +534,8 @@ def scrape_open_tabs(opts: "ScrapeOptions | None" = None) -> tuple[int, int]:
 
     On LinkedIn: list pass, free pre-rank, then the descriptions of the best opts.top_n jobs."""
     opts = opts or ScrapeOptions()
+    if opts.only_searches and not get_active_searches():
+        return 0, 0
     if not _is_edge_running():
         print("Edge is not running with remote debugging.")
         print("Click 'Open Browser' first, then set up your searches.")
@@ -457,8 +544,7 @@ def scrape_open_tabs(opts: "ScrapeOptions | None" = None) -> tuple[int, int]:
     total_added = total_skipped = 0
     active_searches = get_active_searches()
 
-    with sync_playwright() as pw:
-        browser = pw.chromium.connect_over_cdp(CDP_URL)
+    with browser_session() as browser:
         contexts = browser.contexts
 
         if not contexts:
@@ -466,7 +552,7 @@ def scrape_open_tabs(opts: "ScrapeOptions | None" = None) -> tuple[int, int]:
             return 0, 0
 
         # Read every tab's URL once and pick tabs by URL; tab order does not matter
-        tabs = [(p, p.url) for ctx in contexts for p in ctx.pages if not p.is_closed()]
+        tabs = [(p, p.url) for p in _pages(browser)]
         print(f"Found {len(tabs)} open tab(s).")
         tabs.sort(key=lambda t: _on_later_page(t[1]))      # of two tabs of a search, the first page wins
 
@@ -1377,13 +1463,12 @@ def _listable_portal(url: str):
 def open_search_ids() -> set[int]:
     """Ids of the active searches that are open in the browser right now (for the Scrape page).
     Empty when the browser is not running. Only looks at the tab URLs; nothing is loaded."""
-    if not _is_edge_running():
+    if own_browser.own_window() or not _is_edge_running():     # its own tabs exist only during a run
         return set()
     active = get_active_searches()
     ids: set[int] = set()
     try:
-        with sync_playwright() as pw:
-            browser = pw.chromium.connect_over_cdp(CDP_URL)
+        with browser_session() as browser:
             for ctx in browser.contexts:
                 for page in ctx.pages:
                     if page.is_closed() or not _listable_portal(page.url):
@@ -1417,23 +1502,24 @@ def read_listed_jobs(n: int, blocked: set | None = None) -> int:
     if not db.get_unread_listed():
         print("No listed jobs are waiting to be read.")
         return 0
+    if not get_active_searches():
+        print("No search is switched on, so no listed jobs are read.")
+        return 0
     if not _is_edge_running():
         print("Edge is not running with remote debugging.")
         print("Click 'Open Browser' first, then set up your searches.")
         return 0
     active = get_active_searches()
     total = 0
-    with sync_playwright() as pw:
-        browser = pw.chromium.connect_over_cdp(CDP_URL)
+    with browser_session() as browser:
         tabs: dict[int, object] = {}
-        for ctx in browser.contexts:
-            for page in sorted(ctx.pages, key=lambda p: _on_later_page(p.url)):
-                portal = None if page.is_closed() else _listable_portal(page.url)
-                if not portal or portal.name in blocked:
-                    continue
-                search = _match_search(page.url, active, strict=True)
-                if search and search["id"] not in tabs:
-                    tabs[search["id"]] = page
+        for page in sorted(_pages(browser), key=lambda p: _on_later_page(p.url)):
+            portal = _listable_portal(page.url)
+            if not portal or portal.name in blocked:
+                continue
+            search = _match_search(page.url, active, strict=True)
+            if search and search["id"] not in tabs:
+                tabs[search["id"]] = page
         per_search = {sid: db.get_unread_listed([sid]) for sid in tabs}
         wanted = _next_unread({sid: rows for sid, rows in per_search.items() if rows}, n)
         if not wanted:
@@ -1495,9 +1581,12 @@ def list_candidate_tabs() -> list[dict]:
     if not _is_edge_running():
         return []
     try:
-        with sync_playwright() as pw:
-            browser = pw.chromium.connect_over_cdp(CDP_URL)
+        with browser_session() as browser:
+            if own_browser.own_window():             # without touching any of the user's pages
+                return generic.candidate_tabs(own_browser.tab_infos(browser))
             return generic.candidate_tabs([p for ctx in browser.contexts for p in ctx.pages])
+    except own_browser.BrowserError:                 # e.g. the user clicked Cancel: the page says so
+        raise
     except Exception:
         return []
 
@@ -1515,8 +1604,7 @@ def add_selected_tabs(urls: list[str], language: str | None = None) -> dict:
         print("Edge is not running with remote debugging.")
         print("Click 'Open Browser' first, then open the job page in that browser.")
         return counts
-    with sync_playwright() as pw:
-        browser = pw.chromium.connect_over_cdp(CDP_URL)
+    with browser_session() as browser:
         pages = [p for ctx in browser.contexts for p in ctx.pages]
         counts = generic.add_selected_pages(pages, urls, language, check_stop=_check_stop)
     return counts
@@ -1591,10 +1679,8 @@ def add_url_page(url: str, language: str | None = None) -> dict:
         counts["failed"] = 1
         return counts
     portal = portals.for_url(url)
-    with sync_playwright() as pw:
-        browser = pw.chromium.connect_over_cdp(CDP_URL)
-        ctx = browser.contexts[0] if browser.contexts else browser.new_context()
-        page = ctx.new_page()
+    with browser_session() as browser:
+        page = own_browser.new_tab(browser) if own_browser.own_window() else _new_tab(browser)
         keep_open = False
         try:
             print(f"Opening {url[:80]}", flush=True)
@@ -1661,8 +1747,10 @@ def diagnose():
     """Print what tabs are open and whether the scraper can see job cards — no data written."""
     print("\n=== Scraper Diagnosis ===\n")
     if not _is_edge_running():
-        print("FAIL: Edge is not running with remote debugging on port 9222.")
-        print("      Click 'Open Browser' in the app first.")
+        state, found = own_browser.find()
+        print(f"FAIL: the browser cannot be reached (state: {state}).")
+        if found:
+            print(f"      The switch for JobPilot is on this page of {found.label}: {found.switch_address}")
         return
 
     print("OK: Edge is running with remote debugging.\n")
@@ -1672,8 +1760,7 @@ def diagnose():
         print(f"  [{s['id']}] {s['label']}  ({s['platform']}, profile={s['role_profile']}, lang={s['language']})")
         print(f"       {s['search_url'][:90]}")
 
-    with sync_playwright() as pw:
-        browser = pw.chromium.connect_over_cdp(CDP_URL)
+    with browser_session() as browser:
         all_pages = [p for ctx in browser.contexts for p in ctx.pages]
         print(f"\nOpen tabs: {len(all_pages)}")
 
@@ -1819,6 +1906,9 @@ def main():
         # One line the Scrape page reads: how many jobs were listed and read in this run.
         print(f"Result: listed={STATS['listed']} read={STATS['read']} unread={len(db.get_unread_listed())}"
               f"{' list_only=1' if list_only else ''}")
+    except own_browser.BrowserError as exc:
+        print(exc)
+        sys.exit(1)
     finally:
         stopflag.clear_stop()
         stopflag.release_lock()
