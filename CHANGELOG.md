@@ -11,6 +11,7 @@ All notable changes to JobPilot. The format follows [Keep a Changelog](https://k
 - **Searches without links**: made from your job titles and the place, for the past week. LinkedIn everywhere, StepStone in Germany, InfoJobs in Spain, Kariyer.net for cities in Turkey. Own search links, Indeed included, go under Settings.
 - **App in English, German, Turkish and Spanish.**
 - **CV upload** (.docx, .pdf, .md, .txt). Contact details come from the CV, and the AI suggests job titles from it. A new CV brings its own details and titles; what you typed yourself stays, unless the CV is another person's.
+- **Score again**: after a CV change, JobPilot marks the scores that belong to the old CV and scores these jobs again on request.
 - **My applications**: statuses applied, interview, offer, declined and withdrawn with dates and notes, editable in a table; follow-up reminders (7 days by default); Excel export; statistics.
 - **Choose your AI**: OpenAI, Mistral, Groq, DeepSeek, OpenRouter, Ollama, LM Studio or any OpenAI-compatible server next to Gemini. "Test my AI key" checks the selected models. The page says where your CV is sent.
 - **Local AI with Ollama** through its own API, with enough room for a full CV and job ad.
@@ -31,7 +32,8 @@ All notable changes to JobPilot. The format follows [Keep a Changelog](https://k
 ### Fixed
 - The separate JobPilot window no longer signs in to the Windows account or starts your browser extensions.
 - The command-line form filler (`python -m jobpilot.apply`) no longer clicks Submit. You submit in the browser yourself, and a job is marked as applied only after you confirm it.
-- CVs keep every section, grade and credit of the source CV.
+- CVs keep every section, grade and credit of the source CV, name no skill that only the job ad asks for, and leave fewer English words in German, Turkish and Spanish.
+- The closing line of a German CV always carries today's date; the AI sometimes wrote another year.
 - LinkedIn's new job search page returned 0 jobs; job descriptions were empty after a layout change. Without a login, LinkedIn shows jobs from the wrong country: JobPilot now asks you to log in.
 - Reading stops at the first login, security check, CAPTCHA or rate limit instead of continuing.
 - Role profiles are no longer created from leftover settings of old installs.

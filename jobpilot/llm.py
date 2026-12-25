@@ -960,10 +960,6 @@ requirements, in the language of the job description."""
 
 def _cv_format(lang: languages.Language, name_line: str, contact_line: str, headline: str) -> str:
     h = lang.headings
-    footer = ""
-    if lang.code == "de":   # German CVs traditionally close with place and date
-        today = date.today()
-        footer = f"\n[City from the contact line], {languages.format_date('de', today.year, today.month)}"
     return f"""OUTPUT FORMAT (plain markdown, exactly this structure, no '#' before the name):
 
 {name_line}
@@ -972,7 +968,7 @@ def _cv_format(lang: languages.Language, name_line: str, contact_line: str, head
 
 ## {h['summary']}
 
-[2-3 sentences]
+[2-3 sentences, on the level the source CV states: not "expert", "specialist" or "senior" unless it says so]
 
 ## {h['skills']}
 
@@ -1002,7 +998,25 @@ def _cv_format(lang: languages.Language, name_line: str, contact_line: str, head
 
 ## {h['languages']}
 
-[language lines]{footer}"""
+[language lines]"""
+
+
+def _with_place_and_date(cv: str, contact: dict) -> str:
+    """German CVs traditionally close with place and date. Written here: models get the year wrong."""
+    months = "|".join(languages.get("de").months)
+    cv = re.sub(rf"\n+[^\n|:\d]{{2,60}}, (?:{months}) \d{{4}}\s*$", "", cv.rstrip())
+    lines = [ln for ln in cv.splitlines() if ln.strip()]
+    place = (contact.get("location") or "").strip() or (lines[1].split("|")[0] if len(lines) > 1 and "|" in lines[1] else "")
+    city = re.split(r"[,(]", place)[0].strip()
+    if not city or re.search(r"[\d@\[]", city):
+        return cv
+    today = date.today()
+    return f"{cv}\n\n{city}, {languages.format_date('de', today.year, today.month)}"
+
+
+def _finished(answer: str, contact: dict, lang: languages.Language) -> str:
+    cv = strip_fences(answer)
+    return _with_place_and_date(cv, contact) if lang.code == "de" else cv
 
 
 def _header_lines(contact: dict, role_profile: dict | None, lang: languages.Language) -> tuple[str, str, str]:
@@ -1020,6 +1034,15 @@ def _cert_block(certs: list[str]) -> str:
     if certs:
         return "Use exactly these certificates, most relevant first:\n" + "\n".join(f"- {c}" for c in certs)
     return "Use the certificates listed in the source CV."
+
+
+def _wording_rules(lang: languages.Language) -> str:
+    rules = "- Never add a skill that the source CV does not name, even when the job asks for it"
+    if lang.code != "en":
+        rules += (f"\n- Translate every ordinary word into {lang.name}, in every bullet, in skill lists and in brackets, "
+                  f"also business words for groups, meetings and tasks. Only these stay in the original language: "
+                  f"names of products, methods, certificates, companies and schools, and job titles held")
+    return rules
 
 
 def tailor_cv(job: dict, cv_text: str, certs: list[str], contact: dict,
@@ -1057,10 +1080,11 @@ RULES:
 - Skills: order groups by relevance to the job, keep every item within each group
 - Never drop a section of the source CV, and never write the same fact twice
 - Keep bullets to one line each
+{_wording_rules(lang)}
 
 {_cv_format(lang, name_line, contact_line, headline)}"""
 
-    return strip_fences(generate(prompt, task="write"))
+    return _finished(generate(prompt, task="write"), contact, lang)
 
 
 def build_base_cv(cv_text: str, certs: list[str], contact: dict,
@@ -1091,10 +1115,11 @@ RULES:
 - Within each job, put the bullets most relevant to the role type first
 - Never drop a section of the source CV, and never write the same fact twice
 - Keep bullets to one line each
+{_wording_rules(lang)}
 
 {_cv_format(lang, name_line, contact_line, headline)}"""
 
-    return strip_fences(generate(prompt, task="write"))
+    return _finished(generate(prompt, task="write"), contact, lang)
 
 
 # ---------------------------------------------------------------------------

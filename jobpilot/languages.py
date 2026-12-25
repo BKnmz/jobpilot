@@ -59,6 +59,9 @@ LANGUAGES: dict[str, Language] = {
             "Schreibe vollständig auf Deutsch, mit korrekten Umlauten und ß. "
             "Fachbegriffe, die im Deutschen üblicherweise auf Englisch verwendet werden "
             "(z. B. Software, Marketing, Know-how, Team Lead), bleiben auf Englisch. "
+            "Alles andere übersetzen, auch bei den Kompetenzen und in Klammern: Risikomanagement, nicht "
+            "Risk Management; Prozessverbesserung, nicht Process Improvement; Grundkenntnisse, nicht basic; "
+            "Lenkungsausschuss, nicht Steering Committee. "
             "Kein Foto, kein Geburtsdatum, kein Familienstand. "
             "Stichpunkte im Nominalstil oder mit Verb am Anfang, ohne 'ich'."
         ),
@@ -82,7 +85,9 @@ LANGUAGES: dict[str, Language] = {
         cv_rules=(
             "Tamamen Türkçe yaz; Türkçe karakterleri (ç, ğ, ı, İ, ö, ş, ü) doğru kullan. "
             "Türkçede İngilizce kullanılan teknik terimler (ör. Software, Marketing, "
-            "Roadmap) İngilizce kalsın. Fotoğraf, doğum tarihi, medeni durum, T.C. kimlik "
+            "Roadmap) İngilizce kalsın. Geri kalan her şeyi, yetkinliklerde ve parantez içinde de, "
+            "Türkçeye çevir (ör. risk yönetimi, özet tablolar, temel düzey, yürütme kurulu, iş akışı, "
+            "zaman planı) ve İngilizce karşılığını yanına yazma. Fotoğraf, doğum tarihi, medeni durum, T.C. kimlik "
             "numarası ve askerlik bilgisi ekleme. Maddelerde 'ben' kullanma; kısa, "
             "sonuç odaklı ifadeler yaz."
         ),
@@ -106,8 +111,11 @@ LANGUAGES: dict[str, Language] = {
         cv_rules=(
             "Escribe todo en español, con tildes y ñ correctas. Los términos técnicos que en "
             "español se usan habitualmente en inglés (p. ej. software, marketing, big data, "
-            "Team Lead) se mantienen en inglés. Sin foto, sin fecha de nacimiento, sin estado "
-            "civil y sin número de DNI/NIE. Viñetas breves, orientadas a resultados, sin 'yo'."
+            "Team Lead) se mantienen en inglés. Traduce todo lo demás, también en las competencias y entre "
+            "paréntesis: gestión de riesgos, no risk management; tablas dinámicas, no pivot tables; básico, no "
+            "basic; comité de dirección, no steering committee; línea de trabajo, no workstream. "
+            "Sin foto, sin fecha de nacimiento, sin estado civil y sin número de DNI/NIE. "
+            "Viñetas breves, orientadas a resultados, sin 'yo'."
         ),
         present="Actualidad",
         months=("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",

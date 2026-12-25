@@ -1,8 +1,12 @@
+import re
+from datetime import date
+
+import pytest
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_TAB_ALIGNMENT
 from docx.oxml.ns import qn
 
-from jobpilot import db, generator, languages, paths, plugins
+from jobpilot import db, generator, languages, llm, paths, plugins
 from jobpilot.pipeline import base_cvs, health, score, tailor
 
 CV_DE = """# Jane (JJ) Doe
@@ -211,3 +215,41 @@ def test_plugin_registry_is_idempotent():
     assert len(plugins.tabs) == before + 1
     plugins.tabs.pop()
     assert plugins.load_plugins() == []        # disabled in tests via JOBPILOT_DISABLE_PLUGINS
+
+
+# --- wording and closing line of a written CV ----------------------------------------
+
+PLAIN_CV = "Alex Demo\nBerlin, Germany | alex@example.com\nPlaner\n\n## Sprachen\n\nDeutsch (C1)"
+
+
+@pytest.mark.parametrize("answer, contact, end", [
+    (PLAIN_CV + "\n\nBerlin, Dezember 2024", {"location": "Berlin, Germany"}, "Deutsch (C1)\n\nBerlin, "),   # wrong year
+    (PLAIN_CV, {"location": "Köln (remote)"}, "Deutsch (C1)\n\nKöln, "),
+    (PLAIN_CV, {}, "Deutsch (C1)\n\nBerlin, "),                                    # from the contact line of the CV
+])
+def test_a_german_cv_closes_with_todays_date(fake_llm, answer, contact, end):
+    fake_llm.answers.append(answer)
+    cv = llm.tailor_cv({"title": "Planer"}, "Alex Demo", [], contact, None, "de")
+    today = date.today()
+    assert cv.endswith(end + languages.format_date("de", today.year, today.month))
+    assert len(re.findall(r"^\S+, \w+ \d{4}$", cv, re.MULTILINE)) == 1
+
+
+@pytest.mark.parametrize("answer, lang", [
+    ("Alex Demo\nalex@example.com | +49 30 1234567\n\n## Sprachen\n\nDeutsch", "de"),    # no place known: no line
+    (PLAIN_CV, "en"),
+])
+def test_no_closing_line_without_a_place_or_in_other_languages(fake_llm, answer, lang):
+    fake_llm.answers.append(answer)
+    assert llm.tailor_cv({"title": "Planer"}, "Alex Demo", [], {}, None, lang) == answer
+
+
+def test_cv_prompts_forbid_added_skills_and_left_over_english(fake_llm):
+    fake_llm.answers += ["x"] * 3
+    llm.tailor_cv({"title": "Planner"}, "Alex Demo", [], {}, None, "es")
+    llm.build_base_cv("Alex Demo", [], {}, {"name": "Planner"}, "tr")
+    llm.build_base_cv("Alex Demo", [], {}, {"name": "Planner"}, "en")
+    spanish, turkish, english = fake_llm.prompts
+    assert all("Never add a skill" in p for p in fake_llm.prompts)
+    assert "every ordinary word into Spanish" in spanish and "every ordinary word into Turkish" in turkish
+    assert "every ordinary word" not in english
