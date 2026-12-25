@@ -96,8 +96,10 @@ def _settings_page() -> None:
             approved._base_cv_section(labels)
         else:
             st.caption(t("Add a job title on the main page first."))
-    with st.expander(t("Statistics and data")):
+    with st.expander(t("Statistics")):
         stats.render()
+    with st.expander(t("Your data")):
+        stats.render_data()
 
 
 def addon_url_paths(labels: list[str], taken: set[str]) -> list[str]:
@@ -126,7 +128,7 @@ def _addon_page(render):
 def _build_pages() -> dict:
     """The main page, Settings and the add-on pages, by key."""
     pages = {"home": st.Page(home.render, title="JobPilot", url_path="home", default=True),
-             "settings": st.Page(_settings_page, title="Settings", url_path="settings")}
+             "settings": st.Page(_settings_page, title=t("Settings"), url_path="settings")}
     url_paths = addon_url_paths([label for label, _ in plugins.tabs], set(pages))
     for (label, render), url_path in zip(plugins.tabs, url_paths):
         pages[url_path] = st.Page(_addon_page(render), title=label, url_path=url_path)

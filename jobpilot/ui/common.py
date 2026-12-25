@@ -10,7 +10,8 @@ from pathlib import Path
 
 import streamlit as st
 
-from .. import db, launcher, llm, paths, stopflag
+from .. import db, launcher, paths, stopflag
+from ..i18n import t
 
 LOGO_PATH = paths.PKG_DIR / "assets" / "logo.png"
 
@@ -69,11 +70,6 @@ def forget_contact() -> None:
     forget(*(f"contact_{field}" for field in db.CONTACT_FIELDS))
 
 
-def intro(text: str) -> None:
-    """The one plain sentence at the top of a step page: what to do here."""
-    st.markdown(f'<p class="page-intro">{esc(text)}</p>', unsafe_allow_html=True)
-
-
 @lru_cache(maxsize=1)
 def logo_data_uri() -> str:
     """The logo as a data: URI for the HTML header ('' if the file is missing)."""
@@ -104,41 +100,10 @@ def open_folder(path) -> bool:
 def show_path(path, key: str) -> None:
     """Show a full path with a button that opens its folder (the path alone where that cannot work)."""
     st.caption(f"`{path}`")
-    if can_open_folders() and st.button("📂 Open folder", key=key):
+    if can_open_folders() and st.button(t("Open folder"), key=key, icon=":material/folder_open:",
+                                        help=t("Shows this folder on your computer.")):
         if not open_folder(path):
-            st.warning("That folder does not exist yet.")
-
-
-# What each step needs before it counts as done, in order.
-STEPS = [("setup", "Setup"), ("searches", "Searches"), ("scrape", "Scrape"),
-         ("review", "Review & Score"), ("approved", "Approved & Applied")]
-
-
-def step_states(status: list[dict], counts: dict) -> list[dict]:
-    """The five steps with {key, number, name, done, state}. Pure data.
-
-    status: setup_status(); counts: db.count_by_status(). Step 1 is done once the AI key, the
-    master CV and a role profile are set; step 2 once a search exists; steps 3-5 once jobs were
-    scraped, scored and approved. `state` is "done", "current" (the first step not done) or "todo"."""
-    ok = {item["key"]: item["ok"] for item in status}
-    total = sum(counts.values())
-    done = {
-        "setup": all(ok.get(k, False) for k in ("ai_key", "master_cv", "role_profile")),
-        "searches": ok.get("search", False),
-        "scrape": total > 0,
-        "review": total - counts.get("new", 0) - counts.get("listed", 0) > 0,
-        "approved": counts.get("approved", 0) + sum(counts.get(s, 0) for s in db.TRACKED_STATUSES) > 0,
-    }
-    steps, current_set = [], False
-    for number, (key, name) in enumerate(STEPS, start=1):
-        if done[key]:
-            state = "done"
-        elif not current_set:
-            state, current_set = "current", True
-        else:
-            state = "todo"
-        steps.append({"key": key, "number": number, "name": name, "done": done[key], "state": state})
-    return steps
+            st.warning(t("That folder does not exist."))
 
 
 def cv_is_unchanged_sample(path: str) -> bool:
@@ -148,28 +113,6 @@ def cv_is_unchanged_sample(path: str) -> bool:
             return f.read().strip() == g.read().strip()
     except OSError:
         return False
-
-
-def setup_status() -> list[dict]:
-    """The four things JobPilot needs before it is useful, each as {key, ok, text}.
-
-    `text` says what is missing and which step fixes it. Pure data: the UI decides how to show it."""
-    cv_path = db.get_cv_path()
-    if not os.path.exists(cv_path):
-        cv_ok, cv_text = False, "Add your master CV. Go to 1 Setup."
-    elif cv_is_unchanged_sample(cv_path):
-        cv_ok, cv_text = False, "Your master CV is still the sample. Upload your own in 1 Setup."
-    else:
-        cv_ok, cv_text = True, ""
-    return [
-        {"key": "ai_key", "ok": llm.active_provider().available(),
-         "text": "Add your AI key. Go to 1 Setup."},
-        {"key": "master_cv", "ok": cv_ok, "text": cv_text},
-        {"key": "role_profile", "ok": bool(db.get_role_profiles()),
-         "text": "Create a role profile. Go to 1 Setup."},
-        {"key": "search", "ok": bool(db.get_active_searches()),
-         "text": "Add a job search. Go to 2 Searches."},
-    ]
 
 
 CSS = """
@@ -281,18 +224,6 @@ def start_module(module: str, args: list[str] | None = None) -> None:
 # ---------------------------------------------------------------------------
 
 SCRAPE_LOG = paths.HOME / "scrape.log"
-LIST_SECONDS = 20          # list pass over 3 result pages (measured: about 4.5 s a page plus pauses)
-READ_SECONDS = 7           # one job read: about 3.7 s click and read + 2-5 s pause
-
-
-def scrape_eta_seconds(top_n: int) -> int:
-    """Rough run time: the list pass plus top_n job reads."""
-    return LIST_SECONDS + READ_SECONDS * max(0, int(top_n))
-
-
-def format_eta(seconds: int) -> str:
-    return f"about {seconds} s" if seconds < 90 else f"about {round(seconds / 60)} min"
-
 
 _PROGRESS = re.compile(r"^(Listing page|Reading) (\d+)/(\d+)", re.MULTILINE)
 
@@ -393,9 +324,6 @@ def browser_running() -> bool:
     return scraper._is_edge_running()
 
 
-_RESULT = re.compile(r"^Result: listed=(\d+) read=(\d+) unread=(\d+)( list_only=1)?", re.MULTILINE)
-
-
 _ADD_RESULT = re.compile(r"^AddResult: added=(\d+) known=(\d+) not_a_job=(\d+) failed=(\d+) tabs=(\d+)", re.MULTILINE)
 
 
@@ -405,12 +333,3 @@ def add_result(log: str) -> dict | None:
     if not found:
         return None
     return dict(zip(("added", "known", "not_a_job", "failed", "tabs"), (int(x) for x in found[-1])))
-
-
-def scrape_result(log: str) -> dict | None:
-    """The Result line of a finished scrape: {listed, read, unread, list_only}, or None."""
-    found = _RESULT.findall(log or "")
-    if not found:
-        return None
-    listed, read, unread, list_only = found[-1]
-    return {"listed": int(listed), "read": int(read), "unread": int(unread), "list_only": bool(list_only)}

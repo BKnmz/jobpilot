@@ -156,13 +156,6 @@ def test_start_scrape_clears_a_stale_stop_flag_before_the_process_exists(monkeyp
     common.SCRAPE_RUN["proc"] = None
 
 
-def test_scrape_result_line():
-    assert common.scrape_result("x") is None
-    assert common.scrape_result("Result: listed=75 read=15 unread=27") == {
-        "listed": 75, "read": 15, "unread": 27, "list_only": False}
-    assert common.scrape_result("Result: listed=3 read=0 unread=3 list_only=1")["list_only"] is True
-
-
 def test_stop_flag_roundtrip():
     assert not stopflag.stop_requested()
     stopflag.request_stop()
@@ -174,12 +167,6 @@ def test_stop_flag_roundtrip():
 
 # --- Scrape page helpers ------------------------------------------------------
 
-def test_eta_is_20_seconds_plus_7_per_job():
-    assert common.scrape_eta_seconds(15) == 125 and common.scrape_eta_seconds(5) == 55
-    assert common.format_eta(55) == "about 55 s" and common.format_eta(125) == "about 2 min"
-    assert common.format_eta(common.scrape_eta_seconds(40)) == "about 5 min"
-
-
 def test_progress_from_log_reads_the_last_progress_line():
     assert common.progress_from_log("") is None
     assert common.progress_from_log("Found 1 open tab(s).\n[LinkedIn] Scraping...") is None
@@ -187,13 +174,6 @@ def test_progress_from_log_reads_the_last_progress_line():
     assert common.progress_from_log(log) == {"phase": "list", "done": 1, "total": 3, "line": "Listing page 2/3"}
     log += "  Strategy...\nReading 1/15\n  + A @ B\nReading 7/15\n"
     assert common.progress_from_log(log) == {"phase": "read", "done": 7, "total": 15, "line": "Reading 7/15"}
-
-
-def test_step_review_is_not_done_by_listed_or_new_jobs_alone():
-    ok = [{"key": k, "ok": True} for k in ("ai_key", "master_cv", "role_profile", "search")]
-    review = lambda counts: [s for s in common.step_states(ok, counts) if s["key"] == "review"][0]["done"]
-    assert review({"listed": 5}) is False and review({"listed": 5, "new": 2}) is False
-    assert review({"listed": 5, "scored": 1}) is True
 
 
 def test_card_flags_of_survives_bad_json():

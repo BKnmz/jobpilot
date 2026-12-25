@@ -101,7 +101,7 @@ class GeminiProvider(Provider):
     label = "Google Gemini"
     env_key = "GEMINI_API_KEY"
     key_url = "https://aistudio.google.com/app/apikey"
-    key_hint = "Free key, no credit card. Free-tier limits vary by model and change over time."
+    key_hint = i18n.later("Free key, no credit card. Free-tier limits vary by model and change over time.")
     min_interval = 4.5   # stays under typical free-tier requests-per-minute limits
 
     def __init__(self):
@@ -207,19 +207,19 @@ PRESETS: dict[str, dict] = {
         "write_hints": (r"/gpt-\d+(\.\d+)?$", r"gemini-[\d.]+-flash$", r"mini"),
     },
     "ollama": {
-        "label": "Ollama (local, no key)", "base_url": "http://localhost:11434/v1",
+        "label": i18n.later("Ollama (local, no key)"), "base_url": "http://localhost:11434/v1",
         "key_url": "https://ollama.com/download", "needs_key": False,
         "score_hints": (_LOCAL_MID,),
         "write_hints": (_LOCAL_LARGE, _LOCAL_MID),
     },
     "lmstudio": {
-        "label": "LM Studio (local, no key)", "base_url": "http://localhost:1234/v1",
+        "label": i18n.later("LM Studio (local, no key)"), "base_url": "http://localhost:1234/v1",
         "key_url": "https://lmstudio.ai/", "needs_key": False,
         "score_hints": (_LOCAL_MID,),
         "write_hints": (_LOCAL_LARGE, _LOCAL_MID),
     },
     "custom": {
-        "label": "Custom (any OpenAI-compatible server)", "base_url": "",
+        "label": i18n.later("Custom (any OpenAI-compatible server)"), "base_url": "",
         "key_url": "", "needs_key": False,
         "score_hints": (r"mini", r"small", r"nano", r"flash", r"lite", r"8b", r"7b"),
         "write_hints": (r"large", r"70b", r"medium", r"pro"),
@@ -280,11 +280,11 @@ def check_base_url(url: str) -> str:
         parts = urlparse(url.strip())
         host = parts.hostname
     except ValueError:
-        return "That is not a valid address."
+        return i18n.later("That is not a valid address.")
     if parts.scheme not in ("http", "https") or not host:
-        return "The server address must start with http:// or https://"
+        return i18n.later("The server address must start with http:// or https://")
     if "@" in parts.netloc:
-        return "Do not put a user name or key in the address; use the API key field."
+        return i18n.later("Do not put a user name or key in the address; use the API key field.")
     return ""
 
 

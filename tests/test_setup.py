@@ -92,33 +92,6 @@ def test_upload_backs_up_a_cv_kept_elsewhere_too(tmp_path):
     assert elsewhere.read_text(encoding="utf-8") == "kept elsewhere"
 
 
-# --- setup checklist ---------------------------------------------------------------
-
-def _status() -> dict:
-    return {i["key"]: i for i in common.setup_status()}
-
-
-def test_setup_status_all_missing_on_fresh_home(monkeypatch):
-    monkeypatch.setenv("GEMINI_API_KEY", "")
-    monkeypatch.setattr(paths, "ENV_PATH", paths.HOME / "none.env")
-    db.set_setting("llm_provider", "gemini")
-    status = _status()
-    assert not any(i["ok"] for i in status.values())
-    assert "1 Setup" in status["ai_key"]["text"] and "2 Searches" in status["search"]["text"]
-
-
-def test_setup_status_sample_cv_does_not_count(fake_llm, profiles):
-    shutil.copy(paths.SAMPLE_CV, paths.DEFAULT_MASTER_CV)
-    status = _status()
-    assert status["ai_key"]["ok"] and status["role_profile"]["ok"]
-    assert not status["master_cv"]["ok"] and "sample" in status["master_cv"]["text"]
-    assert not status["search"]["ok"]
-    paths.DEFAULT_MASTER_CV.write_text("# Jane Doe\n\nMy own CV", encoding="utf-8")
-    db.insert_search("linkedin", profiles[0]["id"], "https://example.com/s", "Mine", "en")
-    status = _status()
-    assert all(i["ok"] for i in status.values())
-
-
 # --- models ------------------------------------------------------------------------
 
 MODELS = ["gemini-2.5-flash", "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.1-flash-lite",
@@ -233,36 +206,7 @@ def test_check_models_reports_each_task(fake_llm, monkeypatch):
     assert results["score"][0] == "bad" and "403" in results["score"][1]
 
 
-# --- stepper, logo, folders ---------------------------------------------------------
-
-def _states(status_ok: dict, counts: dict) -> dict:
-    status = [{"key": k, "ok": v, "text": ""} for k, v in status_ok.items()]
-    return {s["key"]: s["state"] for s in common.step_states(status, counts)}
-
-
-ALL_SET = {"ai_key": True, "master_cv": True, "role_profile": True, "search": True}
-
-
-def test_stepper_fresh_install_starts_at_setup():
-    states = _states({k: False for k in ALL_SET}, {})
-    assert states == {"setup": "current", "searches": "todo", "scrape": "todo",
-                      "review": "todo", "approved": "todo"}
-
-
-def test_stepper_follows_the_facts():
-    assert _states(ALL_SET, {})["scrape"] == "current"
-    assert _states(ALL_SET, {"new": 3}) == {
-        "setup": "done", "searches": "done", "scrape": "done", "review": "current", "approved": "todo"}
-    assert _states(ALL_SET, {"new": 1, "scored": 2})["review"] == "done"
-    done = _states(ALL_SET, {"scored": 1, "approved": 1})
-    assert set(done.values()) == {"done"}
-    assert _states(ALL_SET, {"applied": 1})["approved"] == "done"
-
-
-def test_stepper_setup_needs_key_cv_and_profile():
-    assert _states({**ALL_SET, "master_cv": False}, {"new": 1})["setup"] == "current"
-    assert _states({**ALL_SET, "search": False}, {})["searches"] == "current"
-
+# --- logo, folders ---------------------------------------------------------
 
 def test_logo_files_exist_with_the_right_sizes():
     from PIL import Image

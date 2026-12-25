@@ -148,14 +148,15 @@ def test_suggested_titles_follow_the_cv_but_typed_ones_stay(fake_llm, master_cv)
 
 
 CONTROLS = {"button", "download_button", "link_button", "text_input", "text_area", "selectbox", "multiselect",
-            "file_uploader", "checkbox", "kept"}
+            "file_uploader", "checkbox", "toggle", "number_input", "form_submit_button", "kept"}
 
 
 @pytest.mark.parametrize("file, functions", [
     ("app.py", None), ("tabs/home.py", None), ("tabs/home_setup.py", None), ("tabs/home_jobs.py", None),
     ("tabs/home_applications.py", None), ("tabs/scrape.py", {"_paste_job", "_tab_offer", "add_job_controls"}),
+    ("tabs/settings.py", None), ("tabs/searches.py", None), ("tabs/approved.py", None), ("tabs/stats.py", None),
 ])
-def test_every_control_of_the_main_page_explains_itself(file, functions):
+def test_every_control_explains_itself(file, functions):
     """A hover text on each button and field, so a new one without it fails here."""
     tree = ast.parse((paths.PKG_DIR / "ui" / file).read_text(encoding="utf-8"))
     scopes = [tree] if functions is None else [n for n in tree.body if getattr(n, "name", "") in functions]
