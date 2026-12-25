@@ -1,4 +1,4 @@
-; Inno Setup 6 script. Build: iscc /DAppVersion=0.2.0 packaging\jobpilot.iss
+; Inno Setup 6 script. Build: iscc /DAppVersion=0.3.0 packaging\jobpilot.iss
 ; Expects the folder produced by build_windows.ps1 at <repo>\build\JobPilot (override with /DSourceDir=...).
 #ifndef AppVersion
   #define AppVersion "0.0.0"

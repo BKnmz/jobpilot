@@ -18,8 +18,10 @@ $ProgressPreference = "SilentlyContinue"
 $PythonVersion = "3.12.10"
 $PythonUrl = "https://www.python.org/ftp/python/$PythonVersion/python-$PythonVersion-embed-amd64.zip"
 $PythonSha256 = "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3"
-$GetPipUrl = "https://bootstrap.pypa.io/pip/get-pip.py"
-$GetPipSha256 = "356e0d0de21cdc348c3394084d90939b85e4246c4d14c76aee6ca4f46646ea98"
+# A released wheel never changes; get-pip.py does with every pip release, which breaks its checksum.
+$PipWheel = "pip-26.3.1-py3-none-any.whl"
+$PipUrl = "https://files.pythonhosted.org/packages/81/58/267b69da183283de67d6f1567dca30b7725f556a5a96451a096e426097e4/$PipWheel"
+$PipSha256 = "5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb"
 
 $Repo = Split-Path $PSScriptRoot -Parent
 $Cache = Join-Path $BuildDir "cache"
@@ -76,9 +78,9 @@ New-Item -ItemType Directory -Force (Join-Path $Out "python\Lib\site-packages") 
 
 # 3. pip, then JobPilot (no dev extras)
 Write-Host "== Installing pip and JobPilot"
-$getpip = Join-Path $Cache "get-pip.py"
-Get-Verified $GetPipUrl $GetPipSha256 $getpip
-Invoke-Native $Py $getpip --no-warn-script-location --no-cache-dir
+$pip = Join-Path $Cache $PipWheel
+Get-Verified $PipUrl $PipSha256 $pip
+Invoke-Native $Py -m zipfile -e $pip (Join-Path $Out "python\Lib\site-packages")     # a wheel is a zip file
 # The embeddable Python ignores PYTHONPATH, so pip's isolated build env cannot see setuptools:
 # install it temporarily and build without isolation.
 Invoke-Native $Py -m pip install --no-warn-script-location --no-cache-dir "setuptools>=68"
