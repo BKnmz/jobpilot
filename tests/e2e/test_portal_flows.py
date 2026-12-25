@@ -347,6 +347,21 @@ def test_kariyer_block_page_is_detected_without_a_status_code(page):
 # ---------------------------------------------------------------------------
 
 IJ = "www.infojobs.net"
+
+
+def test_infojobs_cards_that_are_drawn_on_scroll_are_all_listed(page, fast):
+    """Like the real page: placeholders become cards when they come into view."""
+    cards = [infojobs_card(n, f"planner-{n}", f"Planner {n}", "Ejemplo SL", "Madrid") for n in range(1, 13)]
+    slots = "".join(f'<li style="min-height:400px"><template>{c}</template></li>' for c in cards)
+    html = f"""<html><head><title>Ofertas</title></head><body><ul>{slots}</ul><script>
+      const o = new IntersectionObserver(es => es.forEach(e => {{ const t = e.target.querySelector('template');
+        if (e.isIntersecting && t) t.replaceWith(t.content.cloneNode(true)); }}));
+      document.querySelectorAll('li').forEach(li => o.observe(li));</script></body></html>"""
+    empty = infojobs_search_page([])
+    serve(page, IJ, lambda url: (200, empty if "page=" in url else html))
+    page.goto(f"https://{IJ}/ofertas-trabajo?keyword=planner")
+    run_tab(infojobs.PORTAL, page, top_n=0)
+    assert len(rows()) == 12
 IJ_URL = f"https://{IJ}/jobsearch/search-results/list.xhtml?keyword=project+manager"
 IJ_PAGES = {
     1: [infojobs_card(1, "project-manager-hr", "Project Manager HR", "Ejemplo SL", "Madrid", featured=True),

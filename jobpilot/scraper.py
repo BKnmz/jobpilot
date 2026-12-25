@@ -146,6 +146,17 @@ def _scroll_and_wait(page, times=3, pause=2.0):
         time.sleep(pause)
 
 
+def _scroll_to_end(page, max_steps: int = 30) -> None:
+    """Scroll down step by step until the end of the page, for lists that draw a card only when it
+    comes into view."""
+    for _ in range(max_steps):
+        _check_stop()
+        if page.evaluate("window.scrollY + window.innerHeight >= document.body.scrollHeight - 5"):
+            return
+        page.evaluate("window.scrollBy(0, Math.max(300, window.innerHeight * 0.8))")
+        time.sleep(0.8)
+
+
 def _scroll_linkedin_panel(page, max_rounds=25, pause=1.5) -> list[str]:
     """
     Scroll LinkedIn's left job-list panel using mouse wheel (simulates real user scroll)
@@ -230,7 +241,7 @@ def _block_reason(page, portal) -> str | None:
     except Exception:
         return None                                  # mid-navigation: the scraper's guard checks again
     if portal.name == "linkedin":
-        return li.detect_linkedin_block(url, title, snippet)
+        return li.detect_linkedin_block(url, title, snippet) or ("not logged in" if li.is_signed_out(page) else None)
     if portal.is_sign_in_wall(url):                  # "sign in to see more pages" is not a block
         return None
     return portal.block_signals.detect(url, title, snippet)
@@ -316,6 +327,13 @@ def open_missing_searches(blocked: set[str]) -> bool:
         ctx = browser.contexts[0]
         for page in [p for c in browser.contexts for p in c.pages if not p.is_closed()]:
             portal = portals.for_url(page.url)
+            if portal is li.PORTAL and portal.name not in blocked and li.is_signed_out(page):
+                # The user may have logged in since: only a fresh load shows it.
+                try:
+                    page.reload(wait_until="domcontentloaded", timeout=25_000)
+                except Exception:
+                    pass
+                time.sleep(portal.pause())
             if portal and _block_reason(page, portal):
                 blocked.add(portal.name)
 
@@ -1112,6 +1130,9 @@ def _portal_list_pass(portal, page, guard, search_url, role_profile, language, s
                     break
             last_n = n
             cards = _retry_once(page, lambda: _portal_read_cards(portal, page))
+            if cards and portal.draws_on_scroll:
+                _scroll_to_end(page)
+                cards = _retry_once(page, lambda: _portal_read_cards(portal, page))
             guard.check()
             fresh = 0
             for c in cards:

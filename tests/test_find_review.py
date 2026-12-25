@@ -97,6 +97,64 @@ def test_a_tab_on_a_later_page_is_left_alone_and_the_new_tab_is_scraped(browser,
     assert len(browser.pages) == 2
 
 
+LI = "https://www.linkedin.com/jobs/search/?keywords="
+
+
+class LinkedInTab(Tab):
+    """`logged_in` is shared by all tabs; a tab shows the state it was loaded in."""
+    logged_in = False
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.public = True
+
+    def _load(self):
+        self.public = not LinkedInTab.logged_in
+        if self.public:
+            self.url += "&position=1&pageNum=0"
+
+    def goto(self, url, **kwargs):
+        response = super().goto(url, **kwargs)
+        self._load()
+        return response
+
+    def reload(self, **kwargs):
+        self.log.append(("reload", self.url))
+        self.url = self.url.split("&position")[0]
+        self._load()
+
+    def evaluate(self, script, *args):
+        return self.public if script == scraper.li.JS_SIGNED_OUT else ""
+
+
+def test_linkedin_without_a_login_asks_for_it_and_goes_on_afterwards(browser, monkeypatch):
+    for word in ("planner", "analyst"):
+        db.insert_search("linkedin", 1, LI + word, word, "en")
+    monkeypatch.setattr(LinkedInTab, "logged_in", False)
+    browser.new = lambda: LinkedInTab(log=browser.log)
+    monkeypatch.setattr(scraper, "_wait_for_results", lambda page, portal, response, blocked:
+                        blocked.add(portal.name) if scraper._block_reason(page, portal) else None)
+    blocked: set[str] = set()
+    scraper.open_missing_searches(blocked)
+    assert blocked == {"linkedin"} and [t.url for t in browser.pages] == [LI + "planner&position=1&pageNum=0"]
+
+    blocked = set()                                       # "Continue" without a login: asked again, one page load
+    browser.log.clear()
+    scraper.open_missing_searches(blocked)
+    assert blocked == {"linkedin"} and [x[0] for x in browser.log if x[0] != "sleep"] == ["reload"]
+
+    monkeypatch.setattr(LinkedInTab, "logged_in", True)
+    blocked = set()
+    scraper.open_missing_searches(blocked)
+    assert blocked == set() and [t.url for t in browser.pages] == [LI + "planner", LI + "analyst"]
+
+
+def test_a_public_linkedin_tab_belongs_to_its_own_search():
+    searches = [dict(id=n, search_url=LI + word + "&f_TPR=r604800") for n, word in enumerate(("planner", "analyst"))]
+    tab = LI + "analyst&f_TPR=r604800&position=1&pageNum=0&original_referer="
+    assert scraper._match_search(tab, searches)["id"] == 1
+
+
 def test_the_tab_goes_back_to_where_the_list_pass_found_it(monkeypatch):
     monkeypatch.setattr(scraper.time, "sleep", lambda s: None)
     tab = Tab(IND + "a&start=20")

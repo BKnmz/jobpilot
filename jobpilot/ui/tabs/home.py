@@ -11,6 +11,7 @@ from . import home_applications, home_jobs, home_setup, scrape
 def _start_find(fresh: bool = False) -> None:
     """`fresh`: a new search by the user. "Continue" and "Read more" carry on with the last one."""
     st.session_state.pop("run_log", None)
+    home_logic.sync_searches()           # each job title has its searches, wherever it was changed
     if fresh:
         home_logic.mark_run_start()
         st.session_state.pop("removed", None)

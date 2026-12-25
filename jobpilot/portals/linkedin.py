@@ -376,7 +376,8 @@ def with_start(url: str, start: int) -> str:
 
 # Parameters that change between visits or filters without changing which search it is.
 _VOLATILE_PARAMS = {"currentjobid", "start", "lipi", "skipredirect", "infonotice", "origin", "refresh",
-                    "f_tpr", "ebp", "trk", "trackingid", "refid", "eid", "sessionid"}
+                    "f_tpr", "ebp", "trk", "trackingid", "refid", "eid", "sessionid",
+                    "position", "pagenum", "original_referer"}      # added to the public page
 
 
 def search_key(url: str) -> str:
@@ -440,6 +441,18 @@ def detect_linkedin_block(url: str, title: str, text_snippet: str = "") -> str |
     return None
 
 
+JS_SIGNED_OUT = """() => !!document.querySelector('[data-tracking-control-name="public_jobs_nav-header-signin"]')"""
+
+
+def is_signed_out(page) -> bool:
+    """The public search page LinkedIn shows without a login: another layout, which ignores the place in
+    the keywords and lists jobs of the visitor's default country (checked 2026-12-25)."""
+    try:
+        return is_search_tab_url(page.url) and page.evaluate(JS_SIGNED_OUT) is True
+    except Exception:
+        return False
+
+
 def is_blocking_status(status: int | None) -> bool:
     """429 (rate limit) and 999 (LinkedIn's bot block)."""
     return status in (429, 999)
@@ -478,7 +491,7 @@ class BlockGuard:
             snippet = self.page.evaluate(JS_TEXT_SNIPPET)
         except Exception:
             return    # mid-navigation: the next check will see it
-        reason = detect_linkedin_block(url, title, snippet)
+        reason = detect_linkedin_block(url, title, snippet) or ("not logged in" if is_signed_out(self.page) else None)
         if reason:
             raise LinkedInBlocked(f"{reason} ({urlsplit(url).path[:60]})")
 

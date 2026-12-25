@@ -77,6 +77,7 @@ class InfoJobsPortal(Portal):
     label = "InfoJobs"
     hosts = ("infojobs.net",)
     examples = (("Spain", "https://www.infojobs.net/jobsearch/search-results/list.xhtml?keyword=project+manager"),)
+    draws_on_scroll = True         # 5 of about 25 cards without scrolling (2026-12-25)
     volatile_params = {"page", "sortby", "applicationorigin", "sincedate"}
     block_signals = BlockSignals(
         text=(("no eres un robot", "bot check"), ("verifica que eres humano", "bot check")),

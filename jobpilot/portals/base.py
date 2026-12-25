@@ -241,6 +241,7 @@ class Portal:
     flow = "two_pass"         # "two_pass" (list pass, pre-rank, details); LinkedIn has its own code
     result_pages = MAX_RESULT_PAGES   # result pages the list pass reads
     lazy_list = False         # True: scroll the results page first so that all cards render
+    draws_on_scroll = False   # True: a result page draws a card only when it is scrolled into view
     volatile_params: set = set()   # query parameters that do not change which search it is
     examples: tuple = ()      # (country, example search URL) pairs shown on the Searches page
     has_past_week = False     # True when the portal has a "posted in the past week" URL parameter
