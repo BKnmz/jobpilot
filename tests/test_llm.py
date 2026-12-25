@@ -152,3 +152,13 @@ def test_suggest_role_profiles_cleans_and_dedupes(fake_llm):
     fake_llm.answers.append('{"score": 3}')
     with pytest.raises(llm.LLMError):
         llm.suggest_role_profiles("CV text")
+
+
+def test_cv_prompt_keeps_other_sections_of_the_source_cv():
+    prompt = llm._cv_format(llm.languages.get("es"), "Alex Demo", "Madrid | a@b.c", "Planner")
+    assert "projects or volunteering; heading in Spanish" in prompt and "grade and credits" in prompt
+
+
+def test_a_none_answer_is_not_a_missing_skill():
+    out = llm.normalise_score({"score": 9, "missing": ["Ninguno", "none.", "Keine", "Python"]}, [1])
+    assert out["missing"] == ["Python"]

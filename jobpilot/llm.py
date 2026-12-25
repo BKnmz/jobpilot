@@ -883,10 +883,14 @@ _CV_LIMIT = 12000
 _JD_LIMIT = 8000
 
 
+_NOTHING = {"", "-", "n/a", "none", "nothing", "keine", "nichts", "ninguno", "ninguna", "nada", "yok"}
+
+
 def _clean_list(value, limit: int = 8) -> list[str]:
+    """Short texts only; a model that writes "none" into an empty list means an empty list."""
     if not isinstance(value, list):
         return []
-    return [str(v).strip()[:60] for v in value if str(v).strip()][:limit]
+    return [str(v).strip()[:60] for v in value if str(v).strip(" .").lower() not in _NOTHING][:limit]
 
 
 def normalise_score(result: dict, valid_profile_ids: list[int]) -> dict:
@@ -983,9 +987,14 @@ def _cv_format(lang: languages.Language, name_line: str, contact_line: str, head
 - [bullet]
 [repeat for ALL jobs in the source CV]
 
+## [other section of the source CV, such as projects or volunteering; heading in {lang.name}]
+
+[its entries, written like the jobs above]
+[repeat for each other section; leave this part out when the source CV has none]
+
 ## {h['education']}
 
-- [degree, institution, year]
+- [degree, institution, years, and the grade and credits when the source CV gives them]
 
 ## {h['certifications']}
 
@@ -1046,6 +1055,7 @@ RULES:
 - Experience: within each job, put the bullets most relevant to this posting first
 - Never add bullets, and never drop a job entry: include ALL experience from the source CV
 - Skills: order groups by relevance to the job, keep every item within each group
+- Never drop a section of the source CV, and never write the same fact twice
 - Keep bullets to one line each
 
 {_cv_format(lang, name_line, contact_line, headline)}"""
@@ -1079,6 +1089,7 @@ RULES:
 - Return ONLY the CV in markdown: no preamble, no explanation, no code fences
 - Include ALL job entries from the source CV; never drop a role
 - Within each job, put the bullets most relevant to the role type first
+- Never drop a section of the source CV, and never write the same fact twice
 - Keep bullets to one line each
 
 {_cv_format(lang, name_line, contact_line, headline)}"""
