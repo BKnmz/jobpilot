@@ -155,12 +155,15 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline:2px solid
 
 
 _MD_SPECIAL = re.compile(r"([\\`*_{}\[\]()#+\-.!|<>~$&])")
+_BARE_LINK = re.compile(r"(https?:(?=//)|www(?=\.))", re.I)
 
 
 def md_escape(text) -> str:
     """Escape scraped or AI-extracted text for a markdown line (st.markdown, st.success, st.caption,
-    flash), so `*`, `[]()`, `!` or a link show literally. Use esc() for unsafe_allow_html markup."""
-    return _MD_SPECIAL.sub(lambda m: "\\" + m.group(1), " ".join(str(text or "").split()))
+    flash), so `*`, `[]()`, `!` or a link show literally. Use esc() for unsafe_allow_html markup.
+    Streamlit links bare web addresses even when escaped; an invisible space in them prevents it."""
+    text = _BARE_LINK.sub("\\1\u200b", " ".join(str(text or "").split()))
+    return _MD_SPECIAL.sub(lambda m: "\\" + m.group(1), text)
 
 
 def esc(value) -> str:

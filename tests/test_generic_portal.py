@@ -231,5 +231,6 @@ def test_a_unique_clash_says_already_in_the_list(fake_llm, monkeypatch):
 
 def test_md_escape_makes_scraped_text_literal():
     from jobpilot.ui.common import md_escape
-    assert md_escape("**Boss** [click](http://x) !\nline") == r"\*\*Boss\*\* \[click\]\(http://x\) \! line"
+    assert md_escape("**Boss** [click](http://x) !\nline") == "\\*\\*Boss\\*\\* \\[click\\]\\(http:\u200b//x\\) \\! line"
+    assert md_escape("WWW.example.com") == "WWW\u200b\\.example\\.com"
     assert md_escape(None) == ""
