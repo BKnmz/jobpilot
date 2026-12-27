@@ -136,7 +136,8 @@ def test_create_cv_download_and_mark_applied(app_factory, page, tmp_path):
     job = app.query("SELECT status, follow_up_on FROM jobs WHERE id=1")[0]
     assert tuple(job) == ("applied", (date.today() + timedelta(days=7)).isoformat())
     expand(page, "My applications (1)")
-    expect(page.locator('[data-testid="stDataFrame"]')).to_contain_text("Hafenlicht Logistics GmbH")
+    expect(page.locator('[data-testid="stDataFrame"]')).to_contain_text(
+        "Hafenlicht Logistics GmbH", timeout=60000)                          # the first table loads pandas
 
 
 def test_german_cv_has_german_headings_and_closes_with_month_and_year(app_factory, page, tmp_path):
