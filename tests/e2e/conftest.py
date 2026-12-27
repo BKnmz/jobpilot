@@ -110,21 +110,23 @@ class App:
         return self.log.read_text(encoding="utf-8", errors="replace") if self.log.exists() else ""
 
 
-def _start_app(prepare=None, disable_plugins: bool = True, profiles: bool = True,
-               demo_llm: bool = True) -> App:
+def _start_app(prepare=None, disable_plugins: bool = True, demo_llm: bool = True, empty: bool = False) -> App:
     home = Path(tempfile.mkdtemp(prefix="jobpilot_e2e_"))
     env = os.environ.copy()
+    for name in [n for n in env if n.startswith(("GEMINI_", "OPENAI_COMPAT_"))]:
+        del env[name]                  # no real AI key or server may reach a test app
     env.update({"JOBPILOT_HOME": str(home), "JOBPILOT_DEMO_LLM": "1", "PYTHONUTF8": "1",
-                "PYTHONIOENCODING": "utf-8"})
+                "PYTHONIOENCODING": "utf-8",
+                "JOBPILOT_BROWSER_MODE": "separate"})   # never the browser of whoever runs the tests
     if not demo_llm:
         env.pop("JOBPILOT_DEMO_LLM")
     if disable_plugins:
         env["JOBPILOT_DISABLE_PLUGINS"] = "1"
     else:
         env.pop("JOBPILOT_DISABLE_PLUGINS", None)
-    subprocess.run([sys.executable, str(E2E_DIR / "seed_home.py"), str(REPO_ROOT)]
-                   + ([] if profiles else ["--no-profiles"]),
-                   env=env, check=True, cwd=str(home))
+    if not empty:                      # empty: a brand-new installation, the app creates everything
+        subprocess.run([sys.executable, str(E2E_DIR / "seed_home.py"), str(REPO_ROOT)],
+                       env=env, check=True, cwd=str(home))
     if prepare is not None:
         prepare(App(home))
 
@@ -162,8 +164,8 @@ def app_factory():
     """Start apps; prepare(app) may edit the DB before the server starts."""
     started: list[App] = []
 
-    def make(prepare=None, disable_plugins: bool = True, profiles: bool = True, demo_llm: bool = True) -> App:
-        a = _start_app(prepare, disable_plugins, profiles, demo_llm)
+    def make(prepare=None, disable_plugins: bool = True, demo_llm: bool = True, empty: bool = False) -> App:
+        a = _start_app(prepare, disable_plugins, demo_llm, empty)
         started.append(a)
         return a
 
@@ -178,29 +180,36 @@ def app(app_factory) -> App:
 
 
 @pytest.fixture(scope="session")
-def browser():
+def pw():
+    """The one Playwright instance of the session (a second one cannot start in the same thread)."""
     from playwright.sync_api import sync_playwright
 
-    with sync_playwright() as pw:
-        errors = []
-        br = None
-        extra = {"headless": False, "slow_mo": 400, "args": ["--window-size=1400,900"]} if HEADED             else {"headless": True}
-        for kwargs in ({"channel": "msedge"}, {}):
-            try:
-                br = pw.chromium.launch(**extra, **kwargs)
-                break
-            except Exception as exc:  # not installed
-                errors.append(f"{kwargs or 'bundled chromium'}: {str(exc).splitlines()[0]}")
-        if br is None:
-            pytest.skip("No browser could be launched (" + "; ".join(errors) + "). "
-                        "Run: .venv\\Scripts\\python.exe -m playwright install chromium")
-        yield br
-        br.close()
+    with sync_playwright() as instance:
+        yield instance
 
 
-@pytest.fixture
-def page(browser, request):
-    ctx = browser.new_context(accept_downloads=True, viewport={"width": 1400, "height": 900})
+@pytest.fixture(scope="session")
+def browser(pw):
+    errors = []
+    br = None
+    extra = {"headless": False, "slow_mo": 400, "args": ["--window-size=1400,900"]} if HEADED \
+        else {"headless": True}
+    for kwargs in ({"channel": "msedge"}, {}):
+        try:
+            br = pw.chromium.launch(**extra, **kwargs)
+            break
+        except Exception as exc:  # not installed
+            errors.append(f"{kwargs or 'bundled chromium'}: {str(exc).splitlines()[0]}")
+    if br is None:
+        pytest.skip("No browser could be launched (" + "; ".join(errors) + "). "
+                    "Run: .venv\\Scripts\\python.exe -m playwright install chromium")
+    yield br
+    br.close()
+
+
+def _page_of(browser, request):
+    """A fresh page; keeps a screenshot and fails a passed test that shows a Streamlit exception."""
+    ctx = browser.new_context(accept_downloads=True, viewport={"width": 1400, "height": 900}, locale="en-US")
     pg = ctx.new_page()
     pg.set_default_timeout(20000)
     yield pg
@@ -221,3 +230,20 @@ def page(browser, request):
     ctx.close()
     if rep is not None and rep.passed and exceptions:
         pytest.fail(f"{exceptions} Streamlit exception box(es) were visible at the end of the test")
+
+
+@pytest.fixture
+def page(browser, request):
+    yield from _page_of(browser, request)
+
+
+@pytest.fixture(params=["firefox", "webkit"])
+def other_page(pw, request):
+    """A page in a second browser engine, headless."""
+    try:
+        br = getattr(pw, request.param).launch(headless=True)
+    except Exception as exc:
+        pytest.skip(f"{request.param} could not be launched ({str(exc).splitlines()[0]}). "
+                    "Run: python -m playwright install firefox webkit")
+    yield from _page_of(br, request)
+    br.close()

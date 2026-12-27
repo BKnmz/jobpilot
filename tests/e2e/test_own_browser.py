@@ -2,6 +2,7 @@
 headless with a throwaway profile; sites are hand-made fixtures. No network, no window."""
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -24,7 +25,9 @@ def open_edge(tmp_path, monkeypatch):
     b = browser.Installed(found[0].label, found[0].scheme, found[0].exe, tmp_path / "profile")
     proc = subprocess.Popen([str(b.exe), "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={b.data_dir}",
                              "--no-first-run", "--disable-extensions", "--disable-sync",
-                             "--disable-features=msImplicitSignin", USER_TAB])
+                             "--disable-features=msImplicitSignin",
+                             "--edge-skip-compat-layer-relaunch",   # else Edge restarts itself and outlives kill()
+                             USER_TAB])
     deadline = time.time() + 20
     while not b.endpoint():
         assert time.time() < deadline, "the browser did not open its port"
@@ -34,6 +37,12 @@ def open_edge(tmp_path, monkeypatch):
     yield b
     proc.kill()
     proc.wait(10)
+
+
+def in_thread(function):
+    """Playwright's sync API runs once per thread, and the other browser tests keep theirs open in this one."""
+    with ThreadPoolExecutor(1) as pool:
+        return pool.submit(function).result()
 
 
 def test_a_find_run_uses_its_own_tabs_and_leaves_the_users_tab(open_edge, monkeypatch, profiles, master_cv,
@@ -68,12 +77,16 @@ def test_a_find_run_uses_its_own_tabs_and_leaves_the_users_tab(open_edge, monkey
     db.insert_search("indeed", profiles[0]["id"], IND_URL, "IND", "de")
     fake_llm.answers += [GOOD] * 4
 
-    assert find.run(top_n=4) == 0
+    assert in_thread(lambda: find.run(top_n=4)) == 0
     out = capsys.readouterr().out
     assert "Find: listed=4 read=4 scored=4 errors=0 blocked=-" in out
     assert len(connects) == 1 and seen == [("visible", True)] * 2
 
     assert open_edge.endpoint(), "the user's browser was closed"
     monkeypatch.setattr(browser, "connect", real_connect)
-    with scraper.browser_session() as connection:
-        assert [(t.url, t.title()) for t in browser.tab_infos(connection)] == [(USER_TAB, "Mine")]
+
+    def tabs():
+        with scraper.browser_session() as connection:
+            return [(t.url, t.title()) for t in browser.tab_infos(connection)]
+
+    assert in_thread(tabs) == [(USER_TAB, "Mine")]
