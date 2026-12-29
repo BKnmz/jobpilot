@@ -26,13 +26,17 @@ All notable changes to JobPilot. The format follows [Keep a Changelog](https://k
 - Streamlit 1.67 and Playwright 1.65.2 or newer are required. After an update from source, run `pip install -r requirements.txt` again.
 - New JobPilot logo and colours. The app loads no fonts from Google any more.
 - CV .docx look: Calibri, centred name, uppercase headings with a rule, right-aligned dates, real bullets, A4 with 0.5" margins.
-- The name of a CV file contains the number of the job, so two jobs with the same title at one company keep their own CVs.
+- The name of a CV file contains the number of the job, so two jobs with the same title at one company keep their own CVs. A downloaded CV is called `Your_Name_CV_Job_Company.docx`.
+- "Remove all" clears the weaker matches in one click. Only the last removal shows a line with "Undo"; after it comes the one before.
 - Recommended models per task (scoring: a small, cheap model; writing: a larger one), with one automatic fallback when a model is gone or out of quota.
 
 ### Fixed
 - The separate JobPilot window no longer signs in to the Windows account or starts your browser extensions.
 - The command-line form filler (`python -m jobpilot.apply`) no longer clicks Submit. You submit in the browser yourself, and a job is marked as applied only after you confirm it.
 - CVs keep every section, grade and credit of the source CV, name no skill that only the job ad asks for, and leave fewer English words in German, Turkish and Spanish.
+- CVs no longer show every line underlined in WordPad.
+- A site you switched off stays off when you change your job titles.
+- "Quit" no longer ends with a technical error window.
 - The closing line of a German CV always carries today's date; the AI sometimes wrote another year.
 - LinkedIn's new job search page returned 0 jobs; job descriptions were empty after a layout change. Without a login, LinkedIn shows jobs from the wrong country: JobPilot now asks you to log in.
 - Reading stops at the first login, security check, CAPTCHA or rate limit instead of continuing.

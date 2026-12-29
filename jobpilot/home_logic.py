@@ -168,6 +168,17 @@ def check_key(provider: llm.Provider, key: str) -> str:
 
 # --- jobs --------------------------------------------------------------------------
 
+_GENDER_ENDING = re.compile(r"/(in|innen|r|e|a|o|as|os)\b")
+
+
+def cv_download_name(job: dict) -> str:
+    """The file name an employer sees: your name, "CV", the job and the company."""
+    title = _GENDER_ENDING.sub("", re.sub(r"\([^)]*\)", " ", job["title"] or ""))
+    parts = [db.cut_words("_".join(re.findall(r"\w+", (text or "").replace(".", ""))), 40)
+             for text in (db.get_profile().get("full_name"), "CV", title, job["company"])]
+    return "_".join(p for p in parts if p) + ".docx"
+
+
 def order_cards(scored: list[dict], in_writing: list[dict], unscored: list[dict]) -> list[dict]:
     """Scored jobs (and those whose CV is being written) best first, then the ones waiting for a score."""
     ranked = sorted(scored + in_writing, key=lambda j: (-(j.get("match_score") or 0), j["id"]))
@@ -228,8 +239,11 @@ def run_summary(log: str) -> tuple[str, str]:
             return "warning", t("JobPilot could not open a browser. Install Microsoft Edge or Chrome, then try again.")
         if not errors and not blocked_sites(log):
             return "info", t("Stopped.") if "you pressed Stop" in log else t("No new jobs this time.")
-    text = tn(listed, "1 new job found, {read} read, {scored} scored.",
-              "{n} new jobs found, {read} read, {scored} scored.", read=read, scored=scored)
+    if listed or not read:
+        text = tn(listed, "1 new job found, {read} read, {scored} scored.",
+                  "{n} new jobs found, {read} read, {scored} scored.", read=read, scored=scored)
+    else:                                   # only jobs that an earlier search had found
+        text = tn(read, "1 more job read, {scored} scored.", "{n} more jobs read, {scored} scored.", scored=scored)
     if "you pressed Stop" in log:
         text = t("Stopped.") + " " + text
     if errors:

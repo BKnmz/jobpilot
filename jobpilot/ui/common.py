@@ -97,13 +97,21 @@ def open_folder(path) -> bool:
     return True
 
 
+def show_folder(path) -> None:
+    """Open a folder and say where to look: Windows often opens it behind the browser."""
+    if open_folder(path):
+        st.toast(t("The folder is open. If you do not see it, click the folder icon in the taskbar."),
+                 icon=":material/folder_open:")
+    else:
+        st.warning(t("That folder does not exist."))
+
+
 def show_path(path, key: str) -> None:
     """Show a full path with a button that opens its folder (the path alone where that cannot work)."""
     st.caption(f"`{path}`")
     if can_open_folders() and st.button(t("Open folder"), key=key, icon=":material/folder_open:",
                                         help=t("Shows this folder on your computer.")):
-        if not open_folder(path):
-            st.warning(t("That folder does not exist."))
+        show_folder(path)
 
 
 def cv_is_unchanged_sample(path: str) -> bool:

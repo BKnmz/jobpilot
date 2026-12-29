@@ -102,3 +102,11 @@ def test_ai_prompt_collapses_whitespace_and_truncates_long_card_text(fake_llm):
     title, company, location = line[3:].split(" | ")
     assert title.startswith("Analyst (m/w/d) xxx") and len(title) == 120
     assert company == "A" * 120 and location == "Ulm Baden"
+
+
+def test_a_rank_from_the_age_alone_is_no_title_match():
+    cards = [{"job_id": "a", "title": "Gardener", "company": "X", "posted_days": 0},
+             {"job_id": "b", "title": "Operations Analyst", "company": "X", "posted_days": 30}]
+    ranks = prerank.rank_cards(cards, PROFILES)
+    assert not prerank.title_matches(ranks["a"]) and prerank.title_matches(ranks["b"])
+    assert prerank.title_matches(None)                                   # not ranked: say nothing

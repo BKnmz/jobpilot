@@ -32,6 +32,7 @@ def test_age_counts_the_days_since_the_job_was_found():
 @pytest.mark.parametrize("log, kind, text", [
     ("Find: listed=12 read=8 scored=8 errors=0 blocked=-", "success", "12 new jobs found, 8 read, 8 scored."),
     ("Find: listed=0 read=0 scored=0 errors=0 blocked=-", "info", "No new jobs this time."),
+    ("Find: listed=0 read=5 scored=5 errors=0 blocked=-", "success", "5 more jobs read, 5 scored."),
     ("Stopped: you pressed Stop.\nFind: listed=3 read=1 scored=1 errors=0 blocked=-", "success", "Stopped. 3 new jobs"),
     ("  AI error: the daily quota is reached.\nFind: listed=2 read=2 scored=0 errors=1 blocked=-",
      "warning", "1 problem while scoring: the daily quota is reached."),
@@ -43,6 +44,18 @@ def test_age_counts_the_days_since_the_job_was_found():
 def test_run_summary(log, kind, text):
     got_kind, sentence = home_logic.run_summary(log)
     assert got_kind == kind and text in sentence
+
+
+@pytest.mark.parametrize("title, company, name", [
+    ("Scrum master", "EME Group", "Sam_Example_CV_Scrum_master_EME_Group.docx"),
+    ("Logistikanalyst/in (m/w/d)", "Müller & Söhne GmbH", "Sam_Example_CV_Logistikanalyst_Müller_Söhne_GmbH.docx"),
+    ("Project Manager - Departamento de Proyectos de empresa", "ACME S.L.",
+     "Sam_Example_CV_Project_Manager_Departamento_de_ACME_SL.docx"),
+    (None, "../..\\x:y", "Sam_Example_CV_x_y.docx"),
+])
+def test_a_downloaded_cv_has_a_name_fit_for_an_employer(title, company, name):
+    db.set_profile_fields({"full_name": "Sam Example"})
+    assert home_logic.cv_download_name({"title": title, "company": company}) == name
 
 
 def test_blocked_sites_are_read_from_the_log():

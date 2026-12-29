@@ -1,7 +1,7 @@
 """The job cards of the main page: best first, "Weaker matches", and the titles not read yet."""
 import streamlit as st
 
-from ... import db, home_logic, languages, paths
+from ... import db, home_logic, languages, paths, prerank
 from ...i18n import later, t, tn
 from ...pipeline import score
 from .. import common, cv_queue
@@ -43,49 +43,60 @@ def expander(label: str, key: str):
 # --- actions and their Undo ----------------------------------------------------------
 
 def removed(area: str) -> list[dict]:
-    """The jobs taken out of this list in this session, shaped like job rows so they keep their place.
-    One that changed elsewhere meanwhile is forgotten."""
+    """What was taken out of this list last (one job, or all weaker matches at once), as one job row that
+    keeps its place. After its Undo comes the one before. A job that changed elsewhere is forgotten."""
     entries = st.session_state.setdefault("removed", {})
-    rows = []
+    mine = []
     for job_id, entry in list(entries.items()):
         job = db.get_job(job_id)
         if not job or job["status"] != entry["kind"]:
             del entries[job_id]
         elif entry["area"] == area:
-            rows.append({**entry["job"], "removed": entry["kind"]})
-    return rows
+            mine.append(entry)
+    last = [e for e in mine if e["step"] == mine[-1]["step"]]
+    return [{**last[0]["job"], "removed": last[0]["kind"], "count": len(last), "earlier": len(mine) - len(last)}] \
+        if last else []
 
 
-def _take_out(job: dict, kind: str, area: str) -> None:
-    if db.set_status(job["id"], kind):
-        st.session_state.setdefault("removed", {})[job["id"]] = {"job": job, "kind": kind, "area": area}
+def _take_out(jobs: list[dict], kind: str, area: str) -> None:
+    entries = st.session_state.setdefault("removed", {})
+    step = 1 + max((e["step"] for e in entries.values()), default=0)
+    for job in jobs:
+        if db.set_status(job["id"], kind):
+            entries.pop(job["id"], None)            # so that it becomes the last one
+            entries[job["id"]] = {"job": job, "kind": kind, "area": area, "step": step}
 
 
 def reject_button(job: dict, area: str, key: str) -> None:
-    st.button(t("Not for me"), key=key, type="tertiary", on_click=_take_out, args=(job, "rejected", area),
+    st.button(t("Not for me"), key=key, type="tertiary", on_click=_take_out, args=([job], "rejected", area),
               help=t("Hides this job. You can undo it."))
 
 
 def applied_button(job: dict, area: str, key: str) -> None:
-    st.button(t("I applied"), key=key, on_click=_take_out, args=(job, "applied", area),
+    st.button(t("I applied"), key=key, on_click=_take_out, args=([job], "applied", area),
               help=t("Click after you applied. JobPilot reminds you to follow up in {days} days.",
                      days=db.get_follow_up_days()))
 
 
 def _undo(job_id: int) -> None:
-    entry = st.session_state["removed"].pop(job_id)
-    if entry["kind"] == "applied":
-        if not db.undo_applied(job_id):
+    entries = st.session_state["removed"]
+    step = entries[job_id]["step"]
+    for jid in [j for j, e in entries.items() if e["step"] == step]:
+        entry = entries.pop(jid)
+        if entry["kind"] != "applied":
+            db.set_status(jid, entry["job"]["status"])
+        elif not db.undo_applied(jid):
             st.toast(t("This can no longer be undone."))
-    else:
-        db.set_status(job_id, entry["job"]["status"])
 
 
 def removed_line(job: dict, area: str) -> None:
     """Where the card was: what happened, and Undo."""
     what = t("Moved to applied") if job["removed"] == "applied" else t("Removed")
+    which = md_escape(job["title"]) if job["count"] == 1 else t("{n} jobs", n=job["count"])
+    if job["earlier"]:
+        which += " · " + tn(job["earlier"], "1 more to undo", "{n} more to undo")
     with st.container(horizontal=True, vertical_alignment="center"):
-        st.caption(f"{what}: {md_escape(job['title'])}", width="content")
+        st.caption(f"{what}: {which}", width="content")
         st.button(t("Undo"), key=f"undo_{area}_{job['id']}", type="tertiary", on_click=_undo, args=(job["id"],),
                   help=t("Puts the job back where it was."))
 
@@ -122,7 +133,7 @@ def _card_html(job: dict, running: bool, new_after: str, cv: str) -> str:
 def download(job: dict, key: str) -> None:
     cv_file = paths.resolve(job["cv_path"])
     if cv_file.exists():
-        st.download_button(t("Download CV"), data=cv_file.read_bytes(), file_name=cv_file.name, mime=DOCX,
+        st.download_button(t("Download CV"), data=cv_file.read_bytes(), file_name=home_logic.cv_download_name(job), mime=DOCX,
                            key=key, on_click="ignore", icon=":material/download:",
                            help=t("Saves the Word file, ready to check and send."))
     else:
@@ -248,6 +259,11 @@ def jobs_section(running: bool, read_more) -> None:
     if weak:
         count = sum("removed" not in j for j in weak)
         with expander(t("Weaker matches ({n})", n=count), "weaker"):
+            rejectable = [j for j in weak if "removed" not in j and j["status"] == "scored"]
+            if len(rejectable) > 1:
+                st.button(t("Remove all {n}", n=len(rejectable)), key="no_weak", on_click=_take_out,
+                          args=(rejectable, "rejected", "jobs"), icon=":material/playlist_remove:",
+                          help=t("Hides all weaker matches, also those not shown yet. You can undo it."))
             limit = shown("weak", MORE)
             hidden = _limited(home_logic.order_cards(weak, [], []), limit, lambda job: _row(job, new_after, cv))
             show_more_button("weak", hidden, MORE)
@@ -262,6 +278,8 @@ def jobs_section(running: bool, read_more) -> None:
         with st.expander(t("Not read yet"), key="not_read"):
             st.caption(tn(len(listed), "1 job found but not read, so it has no score.",
                           "{n} jobs found but not read, so they have no score."))
+            if not prerank.title_matches(listed[0]["prerank"]):
+                st.caption(t("Their titles do not contain your job titles, so good matches are less likely."))
             _listed_rows(listed[:30])
             if st.button(t("Read more"), key="read_more", disabled=read_more is None,
                          help=t("Reads the best of these jobs and scores them.")):

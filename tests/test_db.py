@@ -222,3 +222,13 @@ def test_a_late_score_does_not_undo_what_the_user_did(status):
     db.save_score(job["id"], 8, "ok", None)
     after = db.get_job(job["id"])
     assert (after["status"], after["match_score"]) == (status, 8)
+
+
+@pytest.mark.parametrize("name, slug", [
+    ("Business Operations Analyst", "business_operations"),          # never cut inside a word
+    ("Data Analyst", "data_analyst"),
+    ("Donaudampfschifffahrtskapitaen", "donaudampfschifffahrtska"),
+    ("!!!", "profile"),
+])
+def test_slugs_end_with_a_whole_word(name, slug):
+    assert db.slugify(name) == slug

@@ -55,6 +55,11 @@ def recency_bonus(posted_days: int | None) -> float:
     return 0.6 if posted_days is None else 1.5 * math.exp(-posted_days / 14.0)
 
 
+def title_matches(rank: float | None) -> bool:
+    """False for a keyword rank that comes from the age of the ad alone: no word of a job title fits."""
+    return rank is None or rank > 1.5
+
+
 def rank_cards(cards: list[dict], profiles: list[dict], ai_scores: dict[str, float] | None = None) -> dict[str, float]:
     """Rank for each card, by job id. Higher is better.
 

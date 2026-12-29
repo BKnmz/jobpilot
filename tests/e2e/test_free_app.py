@@ -111,6 +111,28 @@ def test_cards_are_best_first_and_not_for_me_can_be_undone(app_factory, page):
     assert status_of(app, 2) == "scored"
 
 
+def test_all_weaker_matches_can_be_removed_and_undone_step_by_step(app_factory, page):
+    def prepare(a):
+        for job_id, score in ((1, 2), (2, 9), (3, 3)):
+            set_status(a, job_id, "scored", score)
+
+    app = app_factory(prepare=prepare)
+    open_app(page, app.url)
+    press(page, "no_2")
+    expand(page, "Weaker matches (2)")
+    press(page, "no_weak")
+    wait_text(page, "Removed: 2 jobs · 1 more to undo")
+    assert [status_of(app, i) for i in (1, 2, 3)] == ["rejected"] * 3
+    expect(page.get_by_role("button", name="Undo")).to_have_count(1)
+
+    page.get_by_role("button", name="Undo").click()
+    wait_text(page, "Removed: Logistikanalyst/in (m/w/d)")
+    assert [status_of(app, i) for i in (1, 2, 3)] == ["scored", "rejected", "scored"]
+    press(page, "undo_jobs_2")
+    expect(page.get_by_role("button", name="Undo")).to_have_count(0)
+    assert status_of(app, 2) == "scored"
+
+
 def create_and_download(page, tmp_path, job_id: int) -> list[str]:
     """"Create CV" on a card, then "Download CV". Returns the paragraphs of the saved Word file."""
     press(page, f"cv_{job_id}")
@@ -119,6 +141,7 @@ def create_and_download(page, tmp_path, job_id: int) -> list[str]:
     with page.expect_download() as info:
         download.click()
     out = tmp_path / info.value.suggested_filename
+    assert "_CV_" in out.name and "tailored" not in out.name
     info.value.save_as(out)
     assert out.suffix == ".docx"
     return [p.text for p in Document(str(out)).paragraphs if p.text.strip()]
@@ -329,6 +352,9 @@ def test_quit_stops_the_server(app, page):
     keyed(page, "quit_yes").get_by_role("button").click()      # no settle: the server goes away
     wait_text(page, "JobPilot has stopped. You can close this tab.")
     app.proc.wait(timeout=15)
+    dialog = page.get_by_text("Is Streamlit still running?")
+    dialog.wait_for(state="attached", timeout=30000)
+    expect(dialog).to_be_hidden()                              # it would cover the message
 
 
 # --- Firefox and WebKit ------------------------------------------------------------

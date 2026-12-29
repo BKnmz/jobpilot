@@ -605,9 +605,14 @@ def sync_auto_searches(wanted: list[dict]) -> None:
 
     Searches the user pasted are never changed or deleted, also when `wanted` has the same URL.
     A generated search that no longer applies is deleted, or only deactivated when it has jobs,
-    so their search_id stays valid. A search the user switched off stays off."""
+    so their search_id stays valid. A search the user switched off stays off, and a site where all
+    of them are off stays off for new job titles too (unless no site would be left)."""
     by_url = {s["search_url"]: s for s in wanted}
     with _connect() as conn:
+        off = {r[0] for r in conn.execute(
+            "SELECT platform FROM searches WHERE auto=1 GROUP BY platform HAVING MAX(active)=0")}
+        if not {s["platform"] for s in wanted} - off:
+            off = set()
         for row in conn.execute("SELECT id, search_url, auto FROM searches").fetchall():
             new = by_url.pop(row["search_url"], None)
             if not row["auto"]:
@@ -616,16 +621,17 @@ def sync_auto_searches(wanted: list[dict]) -> None:
                 conn.execute("UPDATE searches SET platform=?, role_profile=?, label=?, language=? WHERE id=?",
                              (new["platform"], new["role_profile"], new["label"], new["language"], row["id"]))
                 if row["auto"] == 2:
-                    conn.execute("UPDATE searches SET auto=1, active=1, last_opened_at=NULL WHERE id=?",
-                                 (row["id"],))
+                    conn.execute("UPDATE searches SET auto=1, active=?, last_opened_at=NULL WHERE id=?",
+                                 (int(new["platform"] not in off), row["id"]))
             elif conn.execute("SELECT 1 FROM jobs WHERE search_id=?", (row["id"],)).fetchone():
                 if row["auto"] == 1:
                     conn.execute("UPDATE searches SET auto=2, active=0 WHERE id=?", (row["id"],))
             else:
                 conn.execute("DELETE FROM searches WHERE id=?", (row["id"],))
         conn.executemany(
-            "INSERT INTO searches (platform, role_profile, search_url, label, language, auto) "
-            "VALUES (:platform, :role_profile, :search_url, :label, :language, 1)", list(by_url.values()))
+            "INSERT INTO searches (platform, role_profile, search_url, label, language, auto, active) "
+            "VALUES (:platform, :role_profile, :search_url, :label, :language, 1, :active)",
+            [{**s, "active": int(s["platform"] not in off)} for s in by_url.values()])
 
 
 def get_all_searches() -> list[dict]:
@@ -744,9 +750,16 @@ def get_enabled_languages() -> list[str]:
 # Role profiles (the kinds of job you apply for)
 # ---------------------------------------------------------------------------
 
+def cut_words(name: str, max_len: int) -> str:
+    """A name with underscores, shortened between words (inside one only if the first is too long)."""
+    if len(name) > max_len:
+        name = name[:max_len + 1].rpartition("_")[0] or name[:max_len]
+    return name.strip("_")
+
+
 def slugify(text: str, max_len: int = 24) -> str:
     slug = re.sub(r"[^a-z0-9]+", "_", (text or "").lower()).strip("_")
-    return slug[:max_len] or "profile"
+    return cut_words(slug, max_len) or "profile"
 
 
 _SAMPLE_FLAG = "sample_profile_seeded"

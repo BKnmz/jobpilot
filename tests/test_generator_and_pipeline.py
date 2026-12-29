@@ -65,6 +65,12 @@ def _rendered(tmp_path):
     return Document(generator.render(str(md)))
 
 
+def test_no_style_writes_underline_none(tmp_path):
+    """WordPad shows a whole CV underlined when a style says `w:u w:val="none"`."""
+    styles = _rendered(tmp_path).styles.element
+    assert [u.get(qn("w:val")) for u in styles.iter(qn("w:u")) if u.get(qn("w:val")) == "none"] == []
+
+
 def _border_below(paragraph) -> bool:
     return paragraph._p.pPr is not None and paragraph._p.pPr.find(qn("w:pBdr")) is not None
 

@@ -45,7 +45,7 @@ def _style_font(style, size: float, bold: bool | None = None, color: RGBColor | 
     style.font.size = Pt(size)
     if bold is not None:
         style.font.bold = bold
-    style.font.underline = False
+    style.font.underline = None          # not False: WordPad underlines everything when "none" is written
     style.font.color.rgb = color or RGBColor(0, 0, 0)
     rfonts = style.element.rPr.find(qn("w:rFonts"))
     if rfonts is not None:

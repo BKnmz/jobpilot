@@ -30,10 +30,9 @@ def _set(key: str, value) -> None:
 
 def _folded(title: str, summary: str, edit_key: str, note: str = "") -> None:
     """One line with a Change button."""
-    with st.container(border=True, horizontal=True, vertical_alignment="center",
-                      horizontal_alignment="distribute"):
+    with st.container(border=True, horizontal=True, vertical_alignment="center", wrap=False):
         note = f"  \n:small[{note}]" if note else ""
-        st.markdown(f":green[:material/check:] **{title}** &nbsp; {summary}{note}", width="content")
+        st.markdown(f":green[:material/check:] **{title}** &nbsp; {summary}{note}", width="stretch")
         st.button(t("Change"), key=f"change_{edit_key}", type="tertiary", on_click=_set, args=(edit_key, True),
                   help=t(_CHANGE_HELP[edit_key]))
 

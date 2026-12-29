@@ -4,7 +4,7 @@ import streamlit as st
 from ... import applications, db, export_xlsx, paths, plugins
 from ...i18n import later, t, tn
 from .. import cv_queue
-from ..common import can_open_folders, link, md_escape, open_folder
+from ..common import can_open_folders, link, md_escape, show_folder
 from . import home_jobs
 from .home_jobs import CHECK_NOTE
 
@@ -49,8 +49,7 @@ def _ready_card(job: dict) -> None:
             home_jobs.cv_controls(job, state, "app_")
             if job["cv_path"] and can_open_folders():
                 if st.button(t("Open folder"), key=f"app_open_{jid}", help=t(_FOLDER_HELP)):
-                    if not open_folder(paths.resolve(job["cv_path"])):
-                        st.warning(t("That folder does not exist."))
+                    show_folder(paths.resolve(job["cv_path"]))
             if not home_jobs.busy(state):
                 home_jobs.applied_button(job, "ready", f"app_applied_{jid}")
                 home_jobs.reject_button(job, "ready", f"app_no_{jid}")

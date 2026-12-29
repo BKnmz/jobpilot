@@ -162,6 +162,18 @@ def test_sync_leaves_a_switched_off_search_off():
     assert len(db.get_active_searches()) == len(berlin) - 1
 
 
+def test_a_site_switched_off_stays_off_for_new_job_titles():
+    berlin = sb.build_searches([ROLE], "Berlin")
+    db.sync_auto_searches(berlin)
+    other = sb.build_searches([{"id": 2, "name": "Data Analyst"}], "Berlin")
+    db.toggle_search(_by_url()[berlin[0]["search_url"]]["id"])           # LinkedIn off
+    db.sync_auto_searches(other)
+    assert {s["platform"]: s["active"] for s in db.get_all_searches()} == {"linkedin": 0, "stepstone": 1}
+
+    db.sync_auto_searches(sb.build_searches([ROLE], "Remote"))           # LinkedIn is the only site here
+    assert [(s["platform"], s["active"]) for s in db.get_all_searches()] == [("linkedin", 1)]
+
+
 def test_old_database_gets_the_auto_column():
     paths.DB_PATH.unlink()
     conn = sqlite3.connect(paths.DB_PATH)

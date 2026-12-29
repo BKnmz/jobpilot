@@ -64,6 +64,8 @@ def _confirm_quit() -> None:
     if stop:
         launcher.stop_app(paths.HOME)
         st.success(t(QUIT_MESSAGE))
+        # Streamlit's own "Connection error ... streamlit run" window would cover the message
+        st.html('<style>[data-testid="stDialog"] { display:none; }</style>')
         st.stop()
 
 
