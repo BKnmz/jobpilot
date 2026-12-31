@@ -14,7 +14,7 @@ build_site = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(build_site)
 
 FOREIGN = [code for code in languages.codes() if code != "en"]
-BUTTONS = ["Buy me a coffee", "How to", "Looking for", "Find jobs", "Change", "Continue", "Create CV", "Not for me",
+BUTTONS = ["Buy me a coffee", "How to", "Find jobs", "Continue", "Create CV", "Not for me",
            "Add a job yourself", "I applied"]
 
 

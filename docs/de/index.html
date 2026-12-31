@@ -194,26 +194,6 @@
     .feature h3 { font-size: 0.95rem; font-weight: 700; color: var(--navy); margin-bottom: 5px; }
     .feature p  { font-size: 0.85rem; color: var(--muted); }
 
-    /* ── PIPELINE VISUAL ── */
-    .pipeline {
-      display: flex; align-items: center; justify-content: center;
-      gap: 0; flex-wrap: wrap; margin: 48px 0;
-    }
-    .pipe-step {
-      background: white; border: 2px solid var(--border);
-      border-radius: 12px; padding: 18px 22px;
-      text-align: center; min-width: 130px;
-      transition: border-color .2s, box-shadow .2s;
-    }
-    .pipe-step:hover { border-color: var(--blue3); box-shadow: 0 4px 16px rgba(59,130,246,.15); }
-    .pipe-step .ps-icon { font-size: 1.8rem; margin-bottom: 6px; }
-    .pipe-step .ps-name { font-size: 0.82rem; font-weight: 700; color: var(--navy); }
-    .pipe-step .ps-sub  { font-size: 0.74rem; color: var(--muted); margin-top: 2px; }
-    .pipe-arrow {
-      color: var(--blue3); font-size: 1.4rem; font-weight: 700;
-      padding: 0 6px; flex-shrink: 0;
-    }
-
     /* ── INSTALL ── */
     .install-box {
       background: var(--navy); border-radius: 16px;
@@ -259,8 +239,6 @@
     @media (max-width: 600px) {
       .install-box { grid-template-columns: minmax(0, 1fr); } pre { overflow-x: auto; }
       .stats-strip { gap: 32px; }
-      .pipeline { flex-direction: column; }
-      .pipe-arrow { transform: rotate(90deg); }
     }
   </style>
 </head>
@@ -335,74 +313,36 @@
     <h2>In sechs Schritten vom Lebenslauf<br/>zur Bewerbung</h2>
     <p class="section-sub">Alles steht auf einer Seite. Zeigen Sie mit der Maus auf eine Schaltfläche, um zu sehen, was sie tut.</p>
 
-    <div class="pipeline">
-      <div class="pipe-step">
-        <div class="ps-icon">👤</div>
-        <div class="ps-name">Sie</div>
-        <div class="ps-sub">Ihr Lebenslauf</div>
-      </div>
-      <div class="pipe-arrow">›</div>
-      <div class="pipe-step">
-        <div class="ps-icon">📍</div>
-        <div class="ps-name">Gesucht</div>
-        <div class="ps-sub">Stelle und Ort</div>
-      </div>
-      <div class="pipe-arrow">›</div>
-      <div class="pipe-step">
-        <div class="ps-icon">🔍</div>
-        <div class="ps-name">Jobs finden</div>
-        <div class="ps-sub">Eine Schaltfläche</div>
-      </div>
-      <div class="pipe-arrow">›</div>
-      <div class="pipe-step">
-        <div class="ps-icon">✅</div>
-        <div class="ps-name">Auswählen</div>
-        <div class="ps-sub">Sie entscheiden</div>
-      </div>
-      <div class="pipe-arrow">›</div>
-      <div class="pipe-step">
-        <div class="ps-icon">📄</div>
-        <div class="ps-name">Lebenslauf</div>
-        <div class="ps-sub">Einer pro Stelle</div>
-      </div>
-      <div class="pipe-arrow">›</div>
-      <div class="pipe-step">
-        <div class="ps-icon">📤</div>
-        <div class="ps-name">Bewerben</div>
-        <div class="ps-sub">Sie senden selbst</div>
-      </div>
-    </div>
-
     <div class="steps">
       <div class="step-card" data-step="1">
         <div class="step-icon">👤</div>
         <h3>Lebenslauf laden</h3>
-        <p>Word, PDF oder Text. Fügen Sie einen kostenlosen Google-Gemini-Schlüssel ein oder nutzen Sie eine KI auf Ihrem eigenen Computer. Name, E-Mail und Telefon werden aus dem Lebenslauf gelesen. Mit <strong>Ändern</strong> tauschen Sie später den Lebenslauf samt diesen Angaben aus.</p>
+        <p>Word, PDF oder Text. Fügen Sie dann einen kostenlosen Google-Gemini-Schlüssel ein oder nutzen Sie eine KI auf Ihrem eigenen Computer.</p>
       </div>
       <div class="step-card" data-step="2">
         <div class="step-icon">📍</div>
         <h3>Stelle und Ort angeben</h3>
-        <p>JobPilot schlägt anhand Ihres Lebenslaufs Berufsbezeichnungen vor. Entfernen Sie, was nicht passt, ergänzen Sie eigene und geben Sie eine Stadt oder ein Land ein. JobPilot sucht dann auf LinkedIn und je nach Land auf StepStone, InfoJobs oder Kariyer.net.</p>
+        <p>JobPilot schlägt anhand Ihres Lebenslaufs Berufsbezeichnungen vor. Behalten Sie, was passt, und geben Sie eine Stadt oder ein Land ein.</p>
       </div>
       <div class="step-card" data-step="3">
         <div class="step-icon">🔍</div>
         <h3>Auf „Jobs finden“ klicken</h3>
-        <p>JobPilot öffnet Tabs in dem Browser, den Sie ohnehin nutzen, und liest dort die besten Treffer. Ihr Browser fragt vorher um Erlaubnis. Wenn eine Seite eine Anmeldung oder die Bestätigung verlangt, dass Sie ein Mensch sind, erledigen Sie das in ihrem Tab und klicken Sie auf <strong>Weiter</strong>. Jede Stelle bekommt eine Bewertung von 1 bis 10 und eine kurze Begründung.</p>
+        <p>Ihr Browser fragt zuerst: Klicken Sie auf <strong>Zulassen</strong>. JobPilot liest dann dort die besten Treffer und bewertet sie von 1 bis 10. Wenn eine Seite eine Anmeldung oder Sicherheitsprüfung verlangt, erledigen Sie das in ihrem Tab und klicken Sie auf <strong>Weiter</strong>.</p>
       </div>
       <div class="step-card" data-step="4">
         <div class="step-icon">✅</div>
         <h3>Auswählen</h3>
-        <p><strong>Lebenslauf erstellen</strong> für die Stellen, die Ihnen gefallen, <strong>Nichts für mich</strong> für den Rest. Sie haben anderswo eine Stelle gefunden? Fügen Sie den Link oder den Text unter <strong>Stelle selbst hinzufügen</strong> ein.</p>
+        <p><strong>Lebenslauf erstellen</strong> für die Stellen, die Ihnen gefallen, <strong>Nichts für mich</strong> für den Rest. Anderswo gefunden? <strong>Stelle selbst hinzufügen</strong>.</p>
       </div>
       <div class="step-card" data-step="5">
         <div class="step-icon">📄</div>
         <h3>Lebenslauf prüfen</h3>
-        <p>Eine Word-Datei für genau diese Stelle, in der Sprache der Anzeige: Englisch, Deutsch, Türkisch oder Spanisch. Lesen Sie sie, bevor Sie sie verwenden, vor allem Zahlen und Daten. KI macht Fehler.</p>
+        <p>Sie bekommen eine Word-Datei in der Sprache der Anzeige. Lesen Sie sie, bevor Sie sie verwenden, vor allem Zahlen und Daten: KI macht Fehler.</p>
       </div>
       <div class="step-card" data-step="6">
         <div class="step-icon">📤</div>
         <h3>Selbst bewerben</h3>
-        <p>JobPilot verschickt nie eine Bewerbung. Bewerben Sie sich auf dem Jobportal und klicken Sie dann auf <strong>Beworben</strong>. <strong>Meine Bewerbungen</strong> merkt sich den Stand, Ihre Notizen und den Termin zum Nachfragen und exportiert alles nach Excel.</p>
+        <p>JobPilot verschickt nie eine Bewerbung. Bewerben Sie sich auf dem Jobportal und klicken Sie auf <strong>Beworben</strong>. <strong>Meine Bewerbungen</strong> erinnert Sie ans Nachfragen.</p>
       </div>
     </div>
   </div>

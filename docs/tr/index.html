@@ -194,26 +194,6 @@
     .feature h3 { font-size: 0.95rem; font-weight: 700; color: var(--navy); margin-bottom: 5px; }
     .feature p  { font-size: 0.85rem; color: var(--muted); }
 
-    /* ── PIPELINE VISUAL ── */
-    .pipeline {
-      display: flex; align-items: center; justify-content: center;
-      gap: 0; flex-wrap: wrap; margin: 48px 0;
-    }
-    .pipe-step {
-      background: white; border: 2px solid var(--border);
-      border-radius: 12px; padding: 18px 22px;
-      text-align: center; min-width: 130px;
-      transition: border-color .2s, box-shadow .2s;
-    }
-    .pipe-step:hover { border-color: var(--blue3); box-shadow: 0 4px 16px rgba(59,130,246,.15); }
-    .pipe-step .ps-icon { font-size: 1.8rem; margin-bottom: 6px; }
-    .pipe-step .ps-name { font-size: 0.82rem; font-weight: 700; color: var(--navy); }
-    .pipe-step .ps-sub  { font-size: 0.74rem; color: var(--muted); margin-top: 2px; }
-    .pipe-arrow {
-      color: var(--blue3); font-size: 1.4rem; font-weight: 700;
-      padding: 0 6px; flex-shrink: 0;
-    }
-
     /* ── INSTALL ── */
     .install-box {
       background: var(--navy); border-radius: 16px;
@@ -259,8 +239,6 @@
     @media (max-width: 600px) {
       .install-box { grid-template-columns: minmax(0, 1fr); } pre { overflow-x: auto; }
       .stats-strip { gap: 32px; }
-      .pipeline { flex-direction: column; }
-      .pipe-arrow { transform: rotate(90deg); }
     }
   </style>
 </head>
@@ -335,74 +313,36 @@
     <h2>CV'nizden gönderilmiş başvuruya<br/>altı adım</h2>
     <p class="section-sub">Her şey tek sayfada. Bir düğmenin ne yaptığını görmek için fareyle üzerine gelin.</p>
 
-    <div class="pipeline">
-      <div class="pipe-step">
-        <div class="ps-icon">👤</div>
-        <div class="ps-name">Siz</div>
-        <div class="ps-sub">CV'niz</div>
-      </div>
-      <div class="pipe-arrow">›</div>
-      <div class="pipe-step">
-        <div class="ps-icon">📍</div>
-        <div class="ps-name">Aranan iş</div>
-        <div class="ps-sub">İş ve yer</div>
-      </div>
-      <div class="pipe-arrow">›</div>
-      <div class="pipe-step">
-        <div class="ps-icon">🔍</div>
-        <div class="ps-name">İş bul</div>
-        <div class="ps-sub">Tek düğme</div>
-      </div>
-      <div class="pipe-arrow">›</div>
-      <div class="pipe-step">
-        <div class="ps-icon">✅</div>
-        <div class="ps-name">Seçin</div>
-        <div class="ps-sub">Karar sizin</div>
-      </div>
-      <div class="pipe-arrow">›</div>
-      <div class="pipe-step">
-        <div class="ps-icon">📄</div>
-        <div class="ps-name">CV</div>
-        <div class="ps-sub">Her ilana ayrı</div>
-      </div>
-      <div class="pipe-arrow">›</div>
-      <div class="pipe-step">
-        <div class="ps-icon">📤</div>
-        <div class="ps-name">Başvurun</div>
-        <div class="ps-sub">Siz gönderirsiniz</div>
-      </div>
-    </div>
-
     <div class="steps">
       <div class="step-card" data-step="1">
         <div class="step-icon">👤</div>
         <h3>CV'nizi yükleyin</h3>
-        <p>Word, PDF veya metin. Ücretsiz bir Google Gemini anahtarı yapıştırın ya da kendi bilgisayarınızdaki bir yapay zekâyı kullanın. Adınız, e-postanız ve telefonunuz CV'den okunur. Daha sonra <strong>Değiştir</strong> ile CV'yi ve bu bilgileri birlikte yenileyebilirsiniz.</p>
+        <p>Word, PDF veya metin. Sonra ücretsiz bir Google Gemini anahtarı yapıştırın ya da kendi bilgisayarınızdaki bir yapay zekâyı kullanın.</p>
       </div>
       <div class="step-card" data-step="2">
         <div class="step-icon">📍</div>
         <h3>İşi ve yeri yazın</h3>
-        <p>JobPilot, CV'nize göre iş unvanları önerir. Uymayanları çıkarın, kendinizinkileri ekleyin ve bir şehir ya da ülke yazın. JobPilot daha sonra LinkedIn'de ve ülkeye göre StepStone, InfoJobs veya Kariyer.net'te arar.</p>
+        <p>JobPilot, CV'nize göre iş unvanları önerir. Uyanları bırakın ve bir şehir ya da ülke yazın.</p>
       </div>
       <div class="step-card" data-step="3">
         <div class="step-icon">🔍</div>
         <h3>İş bul'a tıklayın</h3>
-        <p>JobPilot, zaten kullandığınız tarayıcıda sekmeler açar ve en iyi eşleşmeleri orada okur. Tarayıcınız önce izin ister. Bir site giriş yapmanızı ya da insan olduğunuzu doğrulamanızı isterse bunu o sekmede yapın ve <strong>Devam et</strong>'e tıklayın. Her ilan 1 ile 10 arasında bir puan ve kısa bir gerekçe alır.</p>
+        <p>Tarayıcınız önce sorar: <strong>İzin ver</strong>'e tıklayın. JobPilot sonra en iyi eşleşmeleri orada okur ve 1 ile 10 arasında puanlar. Bir site giriş ya da güvenlik kontrolü isterse bunu o sekmede yapın ve <strong>Devam et</strong>'e tıklayın.</p>
       </div>
       <div class="step-card" data-step="4">
         <div class="step-icon">✅</div>
         <h3>Seçin</h3>
-        <p>Beğendiğiniz ilanlar için <strong>CV oluştur</strong>, diğerleri için <strong>Bana göre değil</strong>. Başka bir yerde ilan mı buldunuz? Bağlantısını veya metnini <strong>Kendiniz ilan ekleyin</strong> bölümüne yapıştırın.</p>
+        <p>Beğendiğiniz ilanlar için <strong>CV oluştur</strong>, diğerleri için <strong>Bana göre değil</strong>. Başka yerde bulduğunuz ilan için <strong>Kendiniz ilan ekleyin</strong>.</p>
       </div>
       <div class="step-card" data-step="5">
         <div class="step-icon">📄</div>
         <h3>CV'nizi kontrol edin</h3>
-        <p>O ilana özel, ilanın dilinde bir Word dosyası: İngilizce, Almanca, Türkçe veya İspanyolca. Kullanmadan önce okuyun, özellikle sayılara ve tarihlere bakın. Yapay zekâ hata yapar.</p>
+        <p>İlanın dilinde bir Word dosyası alırsınız. Kullanmadan önce okuyun, özellikle sayılara ve tarihlere bakın: Yapay zekâ hata yapar.</p>
       </div>
       <div class="step-card" data-step="6">
         <div class="step-icon">📤</div>
         <h3>Kendiniz gönderin</h3>
-        <p>JobPilot hiçbir zaman başvuru göndermez. İş sitesinde başvurun, sonra <strong>Başvurdum</strong>'a tıklayın. <strong>Başvurularım</strong> bölümü durumu, notlarınızı ve takip tarihini saklar ve bunları Excel'e aktarır.</p>
+        <p>JobPilot hiçbir zaman başvuru göndermez. İş sitesinde başvurun ve <strong>Başvurdum</strong>'a tıklayın. <strong>Başvurularım</strong> takip etmenizi hatırlatır.</p>
       </div>
     </div>
   </div>
