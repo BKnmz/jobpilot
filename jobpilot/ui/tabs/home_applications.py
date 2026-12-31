@@ -127,7 +127,7 @@ def _details(rows: list[dict]) -> None:
                 home_jobs.download(job, f"hist_dl_{job_id}")
                 if can_open_folders() and st.button(t("Open folder"), key=f"hist_open_{job_id}",
                                                       help=t(_FOLDER_HELP)):
-                    open_folder(paths.resolve(job["cv_path"]))
+                    show_folder(paths.resolve(job["cv_path"]))
 
 
 def applications_section() -> None:

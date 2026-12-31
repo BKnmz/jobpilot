@@ -1,5 +1,6 @@
 """My applications, the Excel export, undoing "applied", and a brand-new installation."""
 import io
+import os
 from datetime import date, timedelta
 
 from openpyxl import load_workbook
@@ -87,3 +88,17 @@ def test_a_new_installation_shows_nothing_made_up(monkeypatch):
     for made_up in (paths.SAMPLE_PROFILE_NAME, "Marcus Vance", "example.com", "master_cv"):
         assert made_up not in shown
     assert at.multiselect[0].value == [] and "My applications (0)" in shown
+
+
+def test_the_folder_of_a_cv_opens_from_the_history(monkeypatch):
+    opened = []
+    monkeypatch.setattr(os, "startfile", opened.append, raising=False)
+    cv = paths.HOME / "history" / "cv.docx"
+    cv.parent.mkdir()
+    cv.write_bytes(b"x")
+    job_id = job(status="applied")
+    db.update_cv_path(job_id, paths.relative(cv))
+    at = AppTest.from_function(page_script, default_timeout=60).run()
+    at.button(key=f"hist_open_{job_id}").click().run()
+    assert not at.exception and opened == [str(cv.parent)]
+
