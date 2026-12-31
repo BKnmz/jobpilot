@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<!-- Written by tools/build_site.py from docs/index.html. Do not edit. -->
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JobPilot: encuentra ofertas y crea un CV para cada una</title>
+  <meta name="description" content="JobPilot busca en los portales de empleo, puntúa cada oferta según tu CV y escribe un CV a medida en Word. Gratis, de código abierto y en tu ordenador." />
+  <link rel="icon" type="image/png" href="../logo.png" />
+  <link rel="canonical" href="https://bknmz.github.io/jobpilot/es/" />
+  <link rel="alternate" hreflang="en" href="https://bknmz.github.io/jobpilot/" />
+  <link rel="alternate" hreflang="de" href="https://bknmz.github.io/jobpilot/de/" />
+  <link rel="alternate" hreflang="tr" href="https://bknmz.github.io/jobpilot/tr/" />
+  <link rel="alternate" hreflang="es" href="https://bknmz.github.io/jobpilot/es/" />
+  <link rel="alternate" hreflang="x-default" href="https://bknmz.github.io/jobpilot/" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --navy:   #0f172a;
+      --blue:   #1e40af;
+      --blue2:  #2563eb;
+      --blue3:  #3b82f6;
+      --light:  #eff6ff;
+      --text:   #1e293b;
+      --muted:  #64748b;
+      --border: #e2e8f0;
+      --white:  #ffffff;
+    }
+
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+      color: var(--text);
+      background: var(--white);
+      line-height: 1.6;
+    }
+
+    a { color: var(--blue2); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    /* ── NAV ── */
+    nav {
+      position: sticky; top: 0; z-index: 100;
+      background: rgba(255,255,255,.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      padding: 0 2rem;
+      display: flex; align-items: center; justify-content: space-between;
+      height: 60px;
+    }
+    .nav-brand { font-size: 1.2rem; font-weight: 700; color: var(--navy); display: flex; align-items: center; gap: 8px; }
+    .nav-links { display: flex; gap: 2rem; font-size: 0.9rem; font-weight: 500; color: var(--muted); }
+    .nav-links a { color: var(--muted); }
+    .nav-links a:hover { color: var(--blue2); text-decoration: none; }
+    .btn-nav {
+      background: var(--blue2); color: white !important;
+      padding: 7px 18px; border-radius: 8px; font-weight: 600; font-size: 0.88rem;
+    }
+    .btn-nav:hover { background: var(--blue); text-decoration: none !important; }
+
+    .nav-right { display: flex; align-items: center; gap: 2rem; }
+    .nav-links { align-items: center; }
+    .btn-coffee {
+      background: #ffdd57; color: #1e293b !important; white-space: nowrap;
+      padding: 7px 16px; border-radius: 8px; font-weight: 600; font-size: 0.88rem;
+    }
+    .btn-coffee:hover { background: #ffd029; text-decoration: none !important; }
+    .lang { position: relative; font-size: 0.9rem; font-weight: 500; }
+    .lang summary { cursor: pointer; padding: 7px 0; color: var(--muted); white-space: nowrap; }
+    .lang div {
+      position: absolute; right: 0; top: 100%; min-width: 130px; padding: 6px 0;
+      background: var(--white); border: 1px solid var(--border); border-radius: 10px;
+      box-shadow: 0 8px 24px rgba(15,23,42,.14);
+    }
+    .lang a { display: block; padding: 9px 16px; color: var(--text); }
+    .lang a:hover { background: var(--light); text-decoration: none; }
+    .lang a[aria-current] { font-weight: 700; }
+    @media (max-width: 960px) { .nav-links { display: none; } }
+    @media (max-width: 480px) { nav { padding: 0 1rem; } .nav-right { gap: 1rem; } .nav-brand span { display: none; } }
+
+    /* ── HERO ── */
+    .hero {
+      background: linear-gradient(135deg, #534DBB 0%, #341F6E 55%, #743095 100%);
+      padding: 90px 2rem 80px;
+      text-align: center;
+      color: white;
+    }
+    .hero-badge {
+      display: inline-block;
+      background: rgba(255,255,255,.12);
+      border: 1px solid rgba(255,255,255,.2);
+      border-radius: 20px;
+      padding: 5px 16px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      letter-spacing: .4px;
+      margin-bottom: 24px;
+      color: #93c5fd;
+    }
+    .hero h1 {
+      font-size: clamp(2.2rem, 5vw, 3.6rem);
+      font-weight: 800;
+      letter-spacing: -1px;
+      line-height: 1.15;
+      margin-bottom: 20px;
+    }
+    .hero h1 span { color: #93c5fd; }
+    .hero p {
+      font-size: 1.15rem;
+      color: #cbd5e1;
+      max-width: 600px;
+      margin: 0 auto 36px;
+    }
+    .hero-ctas { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
+    .btn-primary {
+      background: var(--blue3); color: white;
+      padding: 13px 28px; border-radius: 10px;
+      font-weight: 700; font-size: 1rem;
+      display: inline-flex; align-items: center; gap: 8px;
+      transition: background .15s, transform .1s;
+    }
+    .btn-primary:hover { background: #2563eb; transform: translateY(-1px); text-decoration: none; color: white; }
+    .btn-ghost {
+      background: rgba(255,255,255,.1); color: white;
+      border: 1px solid rgba(255,255,255,.25);
+      padding: 13px 28px; border-radius: 10px;
+      font-weight: 600; font-size: 1rem;
+      display: inline-flex; align-items: center; gap: 8px;
+      transition: background .15s;
+    }
+    .btn-ghost:hover { background: rgba(255,255,255,.18); text-decoration: none; color: white; }
+
+    .hero p strong, .install-box p strong { color: white; }
+
+    /* ── STATS STRIP ── */
+    .stats-strip {
+      background: var(--light);
+      border-bottom: 1px solid var(--border);
+      padding: 28px 2rem;
+      display: flex; justify-content: center; gap: 60px; flex-wrap: wrap;
+    }
+    .stat { text-align: center; }
+    .stat-val { font-size: 1.9rem; font-weight: 800; color: var(--blue); }
+    .stat-lbl { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; margin-top: 2px; }
+
+    /* ── SECTIONS ── */
+    section { padding: 80px 2rem; }
+    .container { max-width: 1100px; margin: 0 auto; }
+    .section-label {
+      font-size: 0.78rem; font-weight: 700; color: var(--blue3);
+      text-transform: uppercase; letter-spacing: 1px; margin-bottom: 10px;
+    }
+    h2 {
+      font-size: clamp(1.6rem, 3vw, 2.3rem);
+      font-weight: 800; letter-spacing: -.5px;
+      color: var(--navy); margin-bottom: 14px;
+    }
+    .section-sub { font-size: 1.05rem; color: var(--muted); max-width: 580px; margin-bottom: 52px; }
+
+    /* ── HOW IT WORKS ── */
+    .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 24px; }
+    .step-card {
+      background: var(--white); border: 1px solid var(--border);
+      border-radius: 14px; padding: 28px 24px;
+      position: relative; overflow: hidden;
+      transition: box-shadow .2s, transform .15s;
+    }
+    .step-card:hover { box-shadow: 0 8px 30px rgba(0,0,0,.09); transform: translateY(-3px); }
+    .step-card::before {
+      content: attr(data-step);
+      position: absolute; top: 16px; right: 20px;
+      font-size: 3.5rem; font-weight: 900;
+      color: var(--blue3); opacity: .07;
+      line-height: 1;
+    }
+    .step-icon { font-size: 2rem; margin-bottom: 14px; }
+    .step-card h3 { font-size: 1rem; font-weight: 700; color: var(--navy); margin-bottom: 8px; }
+    .step-card p  { font-size: 0.88rem; color: var(--muted); }
+
+    /* ── FEATURES ── */
+    .features-bg { background: var(--light); }
+    .features-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+    .feature {
+      background: white; border: 1px solid var(--border);
+      border-radius: 12px; padding: 24px;
+      display: flex; gap: 16px; align-items: flex-start;
+    }
+    .feature-icon {
+      background: var(--light); border-radius: 10px;
+      width: 44px; height: 44px; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.3rem;
+    }
+    .feature h3 { font-size: 0.95rem; font-weight: 700; color: var(--navy); margin-bottom: 5px; }
+    .feature p  { font-size: 0.85rem; color: var(--muted); }
+
+    /* ── PIPELINE VISUAL ── */
+    .pipeline {
+      display: flex; align-items: center; justify-content: center;
+      gap: 0; flex-wrap: wrap; margin: 48px 0;
+    }
+    .pipe-step {
+      background: white; border: 2px solid var(--border);
+      border-radius: 12px; padding: 18px 22px;
+      text-align: center; min-width: 130px;
+      transition: border-color .2s, box-shadow .2s;
+    }
+    .pipe-step:hover { border-color: var(--blue3); box-shadow: 0 4px 16px rgba(59,130,246,.15); }
+    .pipe-step .ps-icon { font-size: 1.8rem; margin-bottom: 6px; }
+    .pipe-step .ps-name { font-size: 0.82rem; font-weight: 700; color: var(--navy); }
+    .pipe-step .ps-sub  { font-size: 0.74rem; color: var(--muted); margin-top: 2px; }
+    .pipe-arrow {
+      color: var(--blue3); font-size: 1.4rem; font-weight: 700;
+      padding: 0 6px; flex-shrink: 0;
+    }
+
+    /* ── INSTALL ── */
+    .install-box {
+      background: var(--navy); border-radius: 16px;
+      padding: 40px 48px; color: white;
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px;
+      align-items: center;
+    }
+    @media (max-width: 700px) { .install-box { grid-template-columns: 1fr; padding: 32px 24px; } }
+    .install-box h3 { font-size: 1.5rem; font-weight: 800; margin-bottom: 10px; }
+    .install-box p  { color: #94a3b8; font-size: 0.95rem; margin-bottom: 24px; }
+    pre {
+      background: rgba(255,255,255,.07);
+      border: 1px solid rgba(255,255,255,.12);
+      border-radius: 10px; padding: 18px 20px;
+      font-size: 0.88rem; color: #e2e8f0;
+      overflow-x: auto; line-height: 1.8;
+    }
+    .cmd-comment { color: #64748b; }
+    .cmd-highlight { color: #93c5fd; }
+
+    /* ── FREE TIER NOTE ── */
+    .free-banner {
+      background: linear-gradient(135deg, #065f46, #047857);
+      border-radius: 14px; padding: 32px 36px;
+      color: white; display: flex; gap: 20px; align-items: center;
+      flex-wrap: wrap;
+    }
+    .free-banner .fb-icon { font-size: 2.8rem; flex-shrink: 0; }
+    .free-banner h3 { font-size: 1.2rem; font-weight: 700; margin-bottom: 6px; }
+    .free-banner p  { color: #a7f3d0; font-size: 0.92rem; }
+
+    /* ── FOOTER ── */
+    footer {
+      background: var(--navy); color: #94a3b8;
+      padding: 40px 2rem; text-align: center;
+      font-size: 0.88rem;
+    }
+    footer .footer-brand { color: white; font-size: 1.1rem; font-weight: 700; margin-bottom: 10px; }
+    footer a { color: #93c5fd; }
+    footer .footer-links { display: flex; gap: 24px; justify-content: center; flex-wrap: wrap; margin: 16px 0; }
+
+    /* ── RESPONSIVE ── */
+    @media (max-width: 600px) {
+      .install-box { grid-template-columns: minmax(0, 1fr); } pre { overflow-x: auto; }
+      .stats-strip { gap: 32px; }
+      .pipeline { flex-direction: column; }
+      .pipe-arrow { transform: rotate(90deg); }
+    }
+  </style>
+</head>
+<body>
+
+<nav>
+  <div class="nav-brand"><img src="../logo.png" alt="" width="30" height="30" style="border-radius:7px"> <span>JobPilot</span></div>
+  <div class="nav-right">
+  <div class="nav-links">
+    <a href="#demo">Demo</a>
+    <a href="#how-it-works">Guía</a>
+    <a href="#features">Funciones</a>
+    <a href="#install">Instalación</a>
+    <a href="https://github.com/BKnmz/jobpilot" class="btn-nav">⭐ GitHub</a>
+  </div>
+  <details class="lang">
+    <summary title="Idioma">🌐 ES</summary>
+    <div>
+      <a href="../" lang="en">English</a>
+      <a href="../de/" lang="de">Deutsch</a>
+      <a href="../tr/" lang="tr">Türkçe</a>
+      <a href="../es/" lang="es" aria-current="page">Español</a>
+    </div>
+  </details>
+  <a href="https://ko-fi.com/consultbknmz" class="btn-coffee" title="Una pequeña propina mantiene JobPilot gratis">☕ Invítame a un café</a>
+  </div>
+</nav>
+
+<section class="hero">
+  <img src="../logo.png" alt="Logotipo de JobPilot" width="112" height="112" style="border-radius:26px; box-shadow:0 8px 28px rgba(0,0,0,.25); display:block; margin:0 auto 22px">
+  <div class="hero-badge">🆓 Gratis · Código abierto · En tu ordenador</div>
+  <h1>Tu búsqueda de empleo en<br/><span>piloto automático</span></h1>
+  <p>Sube tu CV y di qué trabajo buscas y dónde. JobPilot busca en los portales de empleo, puntúa cada oferta según tu CV y escribe un CV a medida en Word. Tú lo revisas y lo envías.</p>
+  <div class="hero-ctas">
+    <a href="#install" class="btn-primary">
+      ⬇ JobPilot para Windows
+    </a>
+    <a href="https://github.com/BKnmz/jobpilot" class="btn-ghost">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.3 3.44 9.8 8.2 11.38.6.11.82-.26.82-.58v-2.03c-3.34.73-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.09-.74.08-.73.08-.73 1.2.09 1.84 1.24 1.84 1.24 1.07 1.83 2.8 1.3 3.49 1 .11-.78.42-1.3.76-1.6-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 013-.4c1.02.005 2.04.14 3 .4 2.28-1.55 3.29-1.23 3.29-1.23.65 1.66.24 2.88.12 3.18.77.84 1.23 1.91 1.23 3.22 0 4.61-2.81 5.63-5.48 5.92.43.37.81 1.1.81 2.22v3.29c0 .32.22.7.83.58C20.57 21.8 24 17.3 24 12 24 5.37 18.63 0 12 0z"/></svg>
+      Ver en GitHub
+    </a>
+    <a href="#demo" class="btn-ghost">
+      ▶ Mira cómo es
+    </a>
+  </div>
+  <p style="font-size:.9rem; color:#94a3b8; margin:20px auto 0;">Windows muestra una advertencia porque el instalador no está firmado. Haz clic en <strong>Más información</strong> y luego en <strong>Ejecutar de todas formas</strong>.<br/>Tus archivos se quedan en tu PC, en <strong>Documents\JobPilot</strong>.</p>
+</section>
+
+<div class="stats-strip">
+  <div class="stat"><div class="stat-val">100%</div><div class="stat-lbl">Gratis</div></div>
+  <div class="stat"><div class="stat-val">5</div><div class="stat-lbl">Portales de empleo, más cualquier oferta que pegues</div></div>
+  <div class="stat"><div class="stat-val">4</div><div class="stat-lbl">Idiomas (EN · DE · TR · ES)</div></div>
+  <div class="stat"><div class="stat-val">0</div><div class="stat-lbl">Solicitudes enviadas sin ti</div></div>
+</div>
+
+<section id="demo" style="padding-bottom:0">
+  <div class="container" style="text-align:center">
+    <div class="section-label">Demo</div>
+    <h2>Mira cómo es</h2>
+    <figure style="max-width:860px; margin:28px auto 0;">
+      <div style="border:1px solid var(--border); border-radius:14px; overflow:hidden; box-shadow:0 12px 40px rgba(15,23,42,.14);">
+        <img src="demo.png" width="1280" height="934" style="width:100%; height:auto; display:block" alt="La página de JobPilot: tu CV, los trabajos que buscas, el botón «Buscar empleo» y una oferta con un 8">
+      </div>
+      <figcaption style="margin-top:14px; color:var(--muted); font-size:.92rem;">La aplicación con datos de ejemplo. Pronto habrá aquí un vídeo corto.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="how-it-works">
+  <div class="container">
+    <div class="section-label">Guía</div>
+    <h2>Seis pasos desde tu CV<br/>hasta la solicitud enviada</h2>
+    <p class="section-sub">Todo está en una sola página. Pasa el ratón por encima de un botón para ver qué hace.</p>
+
+    <div class="pipeline">
+      <div class="pipe-step">
+        <div class="ps-icon">👤</div>
+        <div class="ps-name">Tú</div>
+        <div class="ps-sub">Tu CV</div>
+      </div>
+      <div class="pipe-arrow">›</div>
+      <div class="pipe-step">
+        <div class="ps-icon">📍</div>
+        <div class="ps-name">Busco</div>
+        <div class="ps-sub">Trabajo y lugar</div>
+      </div>
+      <div class="pipe-arrow">›</div>
+      <div class="pipe-step">
+        <div class="ps-icon">🔍</div>
+        <div class="ps-name">Buscar empleo</div>
+        <div class="ps-sub">Un solo botón</div>
+      </div>
+      <div class="pipe-arrow">›</div>
+      <div class="pipe-step">
+        <div class="ps-icon">✅</div>
+        <div class="ps-name">Elige</div>
+        <div class="ps-sub">Tú decides</div>
+      </div>
+      <div class="pipe-arrow">›</div>
+      <div class="pipe-step">
+        <div class="ps-icon">📄</div>
+        <div class="ps-name">CV</div>
+        <div class="ps-sub">Uno por oferta</div>
+      </div>
+      <div class="pipe-arrow">›</div>
+      <div class="pipe-step">
+        <div class="ps-icon">📤</div>
+        <div class="ps-name">Solicita</div>
+        <div class="ps-sub">Lo envías tú</div>
+      </div>
+    </div>
+
+    <div class="steps">
+      <div class="step-card" data-step="1">
+        <div class="step-icon">👤</div>
+        <h3>Sube tu CV</h3>
+        <p>Word, PDF o texto. Pega una clave gratuita de Google Gemini o usa una IA en tu propio ordenador. Tu nombre, correo y teléfono se leen del CV. Más adelante, con <strong>Cambiar</strong> sustituyes el CV y también esos datos.</p>
+      </div>
+      <div class="step-card" data-step="2">
+        <div class="step-icon">📍</div>
+        <h3>Di el trabajo y el lugar</h3>
+        <p>JobPilot propone puestos a partir de tu CV. Quita los que no encajen, añade los tuyos y escribe una ciudad o un país. Después busca en LinkedIn y, según el país, en StepStone, InfoJobs o Kariyer.net.</p>
+      </div>
+      <div class="step-card" data-step="3">
+        <div class="step-icon">🔍</div>
+        <h3>Pulsa «Buscar empleo»</h3>
+        <p>JobPilot abre pestañas en el navegador que ya usas y lee allí las mejores ofertas. Antes, el navegador te pide permiso. Si un portal te pide iniciar sesión o confirmar que eres una persona, hazlo en su pestaña y pulsa <strong>Continuar</strong>. Cada oferta recibe una puntuación del 1 al 10 y una breve explicación.</p>
+      </div>
+      <div class="step-card" data-step="4">
+        <div class="step-icon">✅</div>
+        <h3>Elige</h3>
+        <p><strong>Crear CV</strong> para las ofertas que te gusten, <strong>No me interesa</strong> para el resto. ¿Has visto una oferta en otro sitio? Pega el enlace o el texto en <strong>Añadir una oferta a mano</strong>.</p>
+      </div>
+      <div class="step-card" data-step="5">
+        <div class="step-icon">📄</div>
+        <h3>Revisa tu CV</h3>
+        <p>Un archivo de Word para esa oferta, en el idioma del anuncio: inglés, alemán, turco o español. Léelo antes de usarlo, sobre todo las cifras y las fechas. La IA comete errores.</p>
+      </div>
+      <div class="step-card" data-step="6">
+        <div class="step-icon">📤</div>
+        <h3>Envíalo tú</h3>
+        <p>JobPilot nunca envía una solicitud. Solicita el puesto en el portal y pulsa <strong>He enviado la solicitud</strong>. <strong>Mis solicitudes</strong> guarda el estado, tus notas y la fecha de seguimiento, y lo exporta todo a Excel.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="features-bg" id="features">
+  <div class="container">
+    <div class="section-label">Funciones</div>
+    <h2>Todo lo que necesitas,<br/>nada que te sobre</h2>
+    <p class="section-sub">Para quienes buscan empleo y quieren ir rápido sin perder el control.</p>
+    <div class="features-grid">
+      <div class="feature">
+        <div class="feature-icon">🎯</div>
+        <div>
+          <h3>Una puntuación para cada oferta</h3>
+          <p>Del 1 al 10 según tu CV, con una breve explicación y los requisitos que cumples y los que te faltan.</p>
+        </div>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">✍️</div>
+        <div>
+          <h3>Un CV para cada oferta</h3>
+          <p>Tu propia experiencia, en el orden que pide la oferta. JobPilot indica a la IA que no añada nada que no esté en tu CV. Revísalo de todos modos: la IA comete errores.</p>
+        </div>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">🌍</div>
+        <div>
+          <h3>Cuatro idiomas</h3>
+          <p>La aplicación y los CV están en inglés, alemán, turco y español. Cada CV se escribe directamente en ese idioma, no se traduce.</p>
+        </div>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">🌐</div>
+        <div>
+          <h3>Los grandes portales de empleo</h3>
+          <p>LinkedIn y, según el país, StepStone, InfoJobs o Kariyer.net. Indeed funciona con tu propio enlace de búsqueda. De cualquier otra web, pega el enlace o el texto de la oferta.</p>
+        </div>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">🔒</div>
+        <div>
+          <h3>Tú decides adónde van tus datos</h3>
+          <p>Tus archivos, ofertas y clave se quedan en tu ordenador. Para puntuar ofertas y escribir CV, tu CV y el anuncio se envían al servicio de IA que elijas. Con una IA en tu propio ordenador (Ollama o LM Studio), no salen de él.</p>
+        </div>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">🆓</div>
+        <div>
+          <h3>Funciona con una clave de IA gratuita</h3>
+          <p>Una clave de Google Gemini es gratuita y no requiere tarjeta de crédito. Sus límites diarios pueden cambiar. También sirven OpenAI, Mistral y otros.</p>
+        </div>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">📁</div>
+        <div>
+          <h3>Archivos de Word sencillos</h3>
+          <p>Un diseño simple, sin tablas ni gráficos, fácil de leer para las personas y los programas de selección, y fácil de editar para ti.</p>
+        </div>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">📋</div>
+        <div>
+          <h3>Todas las solicitudes en una lista</h3>
+          <p>Estado, notas y un recordatorio de seguimiento, con exportación a Excel.</p>
+        </div>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">✋</div>
+        <div>
+          <h3>Cuidadoso con los portales</h3>
+          <p>JobPilot solo lee, despacio y pocas páginas cada vez. Cuando un portal pide iniciar sesión o un control de seguridad, se detiene y sigues tú. Algunos portales no permiten herramientas automáticas; consulta sus condiciones.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="container">
+    <div class="free-banner">
+      <div class="fb-icon">🆓</div>
+      <div>
+        <h3>Gratis y de código abierto, sin suscripción</h3>
+        <p>JobPilot no cuesta nada. Para la IA necesitas una clave gratuita de Google Gemini de <a href="https://aistudio.google.com/app/apikey" style="color:#6ee7b7">aistudio.google.com</a>, o una IA en tu propio ordenador. La búsqueda en los portales no usa IA.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="support">
+  <div class="container" style="text-align:center;">
+    <h2>Para que JobPilot siga siendo gratis</h2>
+    <p style="max-width:560px; margin: 12px auto 24px; color:#64748b;">JobPilot se desarrolla y mantiene en el tiempo libre. Si te ha ahorrado una tarde de copiar y pegar, una pequeña propina ayuda a mantenerlo al día cuando los portales cambian sus páginas.</p>
+    <a href="https://ko-fi.com/consultbknmz" class="btn-primary" style="display:inline-flex;">☕ Invítame a un café</a>
+    <p style="max-width:560px; margin: 28px auto 0; color:#64748b; font-size:0.92rem;"><strong>Próximamente: JobPilot Pro.</strong> Cartas de presentación con tu propio estilo, en inglés, alemán y turco, aprendido de textos que has escrito tú.</p>
+  </div>
+</section>
+
+<section id="install" style="background: var(--navy); padding: 80px 2rem;">
+  <div class="container">
+    <div style="text-align:center; margin-bottom: 52px;">
+      <div class="section-label" style="color:#93c5fd">Empieza</div>
+      <h2 style="color:white">Listo en 3 minutos</h2>
+      <p style="color:#94a3b8; max-width:520px; margin: 0 auto;">Creado y probado en Windows con Microsoft Edge (también detecta Chrome). Python solo hace falta para la opción B.</p>
+    </div>
+    <div class="install-box">
+      <div>
+        <h3>Opción A: instalador</h3>
+        <p>Descarga el instalador para Windows de la última versión, ejecútalo y abre <strong>JobPilot</strong> desde el menú Inicio o el escritorio. No necesitas Python.</p>
+        <p><strong>Windows te avisará.</strong> Una firma cuesta dinero cada año y JobPilot es gratis, así que el instalador no la tiene. Descárgalo solo desde esta página o desde GitHub. Después haz clic en <strong>Más información</strong> y en <strong>Ejecutar de todas formas</strong>. Si no aparece ese botón, Smart App Control bloquea las aplicaciones sin firma en tu PC y es posible que JobPilot no funcione en él.</p>
+        <p style="margin:0"><strong style="color:#93c5fd">El instalador llegará pronto, con la primera versión.</strong> Hasta entonces, usa la opción B.</p>
+      </div>
+      <div>
+        <h3>Opción B: desde el código fuente</h3>
+        <p>Sin instalador, así que sin advertencia. Necesitas Python 3.11 o posterior, Git y una ventana de comandos.</p>
+        <pre><span class="cmd-comment"># Descargar</span>
+git clone https://github.com/<span class="cmd-highlight">BKnmz</span>/jobpilot.git
+cd jobpilot
+
+<span class="cmd-comment"># Instalar</span>
+pip install -e .
+
+<span class="cmd-comment"># Iniciar (abre tu navegador)</span>
+python -m jobpilot</pre>
+      </div>
+    </div>
+    <p style="text-align:center; color:#64748b; margin-top: 28px; font-size:0.88rem;">
+      Después sube tu CV y pega tu clave de IA. JobPilot te muestra dónde conseguirla.
+    </p>
+  </div>
+</section>
+
+<footer>
+  <div class="footer-brand">🚀 JobPilot</div>
+  <p>Encuentra ofertas y crea un CV para cada una. Gratis y de código abierto.</p>
+  <div class="footer-links">
+    <a href="https://github.com/BKnmz/jobpilot">GitHub</a>
+    <a href="https://github.com/BKnmz/jobpilot/issues">Informar de un error (en inglés)</a>
+    <a href="https://ko-fi.com/consultbknmz">Invítame a un café</a>
+    <a href="https://aistudio.google.com/app/apikey">Conseguir una clave gratuita de Gemini</a>
+    <a href="https://github.com/BKnmz/jobpilot/blob/main/README.md">Documentación (en inglés)</a>
+  </div>
+  <p style="margin-top: 16px; font-size: 0.8rem;">Licencia MIT · Creado con Streamlit, Playwright y Google Gemini</p>
+</footer>
+
+</body>
+</html>

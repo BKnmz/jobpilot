@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<!-- Written by tools/build_site.py from docs/index.html. Do not edit. -->
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JobPilot: iş bulun, her ilan için ayrı bir CV hazırlayın</title>
+  <meta name="description" content="JobPilot iş sitelerinde arar, her ilanı CV'nize göre puanlar ve ilana uygun bir CV'yi Word dosyası olarak yazar. Ücretsiz, açık kaynaklı, bilgisayarınızda çalışır." />
+  <link rel="icon" type="image/png" href="../logo.png" />
+  <link rel="canonical" href="https://bknmz.github.io/jobpilot/tr/" />
+  <link rel="alternate" hreflang="en" href="https://bknmz.github.io/jobpilot/" />
+  <link rel="alternate" hreflang="de" href="https://bknmz.github.io/jobpilot/de/" />
+  <link rel="alternate" hreflang="tr" href="https://bknmz.github.io/jobpilot/tr/" />
+  <link rel="alternate" hreflang="es" href="https://bknmz.github.io/jobpilot/es/" />
+  <link rel="alternate" hreflang="x-default" href="https://bknmz.github.io/jobpilot/" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --navy:   #0f172a;
+      --blue:   #1e40af;
+      --blue2:  #2563eb;
+      --blue3:  #3b82f6;
+      --light:  #eff6ff;
+      --text:   #1e293b;
+      --muted:  #64748b;
+      --border: #e2e8f0;
+      --white:  #ffffff;
+    }
+
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+      color: var(--text);
+      background: var(--white);
+      line-height: 1.6;
+    }
+
+    a { color: var(--blue2); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    /* ── NAV ── */
+    nav {
+      position: sticky; top: 0; z-index: 100;
+      background: rgba(255,255,255,.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      padding: 0 2rem;
+      display: flex; align-items: center; justify-content: space-between;
+      height: 60px;
+    }
+    .nav-brand { font-size: 1.2rem; font-weight: 700; color: var(--navy); display: flex; align-items: center; gap: 8px; }
+    .nav-links { display: flex; gap: 2rem; font-size: 0.9rem; font-weight: 500; color: var(--muted); }
+    .nav-links a { color: var(--muted); }
+    .nav-links a:hover { color: var(--blue2); text-decoration: none; }
+    .btn-nav {
+      background: var(--blue2); color: white !important;
+      padding: 7px 18px; border-radius: 8px; font-weight: 600; font-size: 0.88rem;
+    }
+    .btn-nav:hover { background: var(--blue); text-decoration: none !important; }
+
+    .nav-right { display: flex; align-items: center; gap: 2rem; }
+    .nav-links { align-items: center; }
+    .btn-coffee {
+      background: #ffdd57; color: #1e293b !important; white-space: nowrap;
+      padding: 7px 16px; border-radius: 8px; font-weight: 600; font-size: 0.88rem;
+    }
+    .btn-coffee:hover { background: #ffd029; text-decoration: none !important; }
+    .lang { position: relative; font-size: 0.9rem; font-weight: 500; }
+    .lang summary { cursor: pointer; padding: 7px 0; color: var(--muted); white-space: nowrap; }
+    .lang div {
+      position: absolute; right: 0; top: 100%; min-width: 130px; padding: 6px 0;
+      background: var(--white); border: 1px solid var(--border); border-radius: 10px;
+      box-shadow: 0 8px 24px rgba(15,23,42,.14);
+    }
+    .lang a { display: block; padding: 9px 16px; color: var(--text); }
+    .lang a:hover { background: var(--light); text-decoration: none; }
+    .lang a[aria-current] { font-weight: 700; }
+    @media (max-width: 960px) { .nav-links { display: none; } }
+    @media (max-width: 480px) { nav { padding: 0 1rem; } .nav-right { gap: 1rem; } .nav-brand span { display: none; } }
+
+    /* ── HERO ── */
+    .hero {
+      background: linear-gradient(135deg, #534DBB 0%, #341F6E 55%, #743095 100%);
+      padding: 90px 2rem 80px;
+      text-align: center;
+      color: white;
+    }
+    .hero-badge {
+      display: inline-block;
+      background: rgba(255,255,255,.12);
+      border: 1px solid rgba(255,255,255,.2);
+      border-radius: 20px;
+      padding: 5px 16px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      letter-spacing: .4px;
+      margin-bottom: 24px;
+      color: #93c5fd;
+    }
+    .hero h1 {
+      font-size: clamp(2.2rem, 5vw, 3.6rem);
+      font-weight: 800;
+      letter-spacing: -1px;
+      line-height: 1.15;
+      margin-bottom: 20px;
+    }
+    .hero h1 span { color: #93c5fd; }
+    .hero p {
+      font-size: 1.15rem;
+      color: #cbd5e1;
+      max-width: 600px;
+      margin: 0 auto 36px;
+    }
+    .hero-ctas { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
+    .btn-primary {
+      background: var(--blue3); color: white;
+      padding: 13px 28px; border-radius: 10px;
+      font-weight: 700; font-size: 1rem;
+      display: inline-flex; align-items: center; gap: 8px;
+      transition: background .15s, transform .1s;
+    }
+    .btn-primary:hover { background: #2563eb; transform: translateY(-1px); text-decoration: none; color: white; }
+    .btn-ghost {
+      background: rgba(255,255,255,.1); color: white;
+      border: 1px solid rgba(255,255,255,.25);
+      padding: 13px 28px; border-radius: 10px;
+      font-weight: 600; font-size: 1rem;
+      display: inline-flex; align-items: center; gap: 8px;
+      transition: background .15s;
+    }
+    .btn-ghost:hover { background: rgba(255,255,255,.18); text-decoration: none; color: white; }
+
+    .hero p strong, .install-box p strong { color: white; }
+
+    /* ── STATS STRIP ── */
+    .stats-strip {
+      background: var(--light);
+      border-bottom: 1px solid var(--border);
+      padding: 28px 2rem;
+      display: flex; justify-content: center; gap: 60px; flex-wrap: wrap;
+    }
+    .stat { text-align: center; }
+    .stat-val { font-size: 1.9rem; font-weight: 800; color: var(--blue); }
+    .stat-lbl { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; margin-top: 2px; }
+
+    /* ── SECTIONS ── */
+    section { padding: 80px 2rem; }
+    .container { max-width: 1100px; margin: 0 auto; }
+    .section-label {
+      font-size: 0.78rem; font-weight: 700; color: var(--blue3);
+      text-transform: uppercase; letter-spacing: 1px; margin-bottom: 10px;
+    }
+    h2 {
+      font-size: clamp(1.6rem, 3vw, 2.3rem);
+      font-weight: 800; letter-spacing: -.5px;
+      color: var(--navy); margin-bottom: 14px;
+    }
+    .section-sub { font-size: 1.05rem; color: var(--muted); max-width: 580px; margin-bottom: 52px; }
+
+    /* ── HOW IT WORKS ── */
+    .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 24px; }
+    .step-card {
+      background: var(--white); border: 1px solid var(--border);
+      border-radius: 14px; padding: 28px 24px;
+      position: relative; overflow: hidden;
+      transition: box-shadow .2s, transform .15s;
+    }
+    .step-card:hover { box-shadow: 0 8px 30px rgba(0,0,0,.09); transform: translateY(-3px); }
+    .step-card::before {
+      content: attr(data-step);
+      position: absolute; top: 16px; right: 20px;
+      font-size: 3.5rem; font-weight: 900;
+      color: var(--blue3); opacity: .07;
+      line-height: 1;
+    }
+    .step-icon { font-size: 2rem; margin-bottom: 14px; }
+    .step-card h3 { font-size: 1rem; font-weight: 700; color: var(--navy); margin-bottom: 8px; }
+    .step-card p  { font-size: 0.88rem; color: var(--muted); }
+
+    /* ── FEATURES ── */
+    .features-bg { background: var(--light); }
+    .features-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+    .feature {
+      background: white; border: 1px solid var(--border);
+      border-radius: 12px; padding: 24px;
+      display: flex; gap: 16px; align-items: flex-start;
+    }
+    .feature-icon {
+      background: var(--light); border-radius: 10px;
+      width: 44px; height: 44px; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.3rem;
+    }
+    .feature h3 { font-size: 0.95rem; font-weight: 700; color: var(--navy); margin-bottom: 5px; }
+    .feature p  { font-size: 0.85rem; color: var(--muted); }
+
+    /* ── PIPELINE VISUAL ── */
+    .pipeline {
+      display: flex; align-items: center; justify-content: center;
+      gap: 0; flex-wrap: wrap; margin: 48px 0;
+    }
+    .pipe-step {
+      background: white; border: 2px solid var(--border);
+      border-radius: 12px; padding: 18px 22px;
+      text-align: center; min-width: 130px;
+      transition: border-color .2s, box-shadow .2s;
+    }
+    .pipe-step:hover { border-color: var(--blue3); box-shadow: 0 4px 16px rgba(59,130,246,.15); }
+    .pipe-step .ps-icon { font-size: 1.8rem; margin-bottom: 6px; }
+    .pipe-step .ps-name { font-size: 0.82rem; font-weight: 700; color: var(--navy); }
+    .pipe-step .ps-sub  { font-size: 0.74rem; color: var(--muted); margin-top: 2px; }
+    .pipe-arrow {
+      color: var(--blue3); font-size: 1.4rem; font-weight: 700;
+      padding: 0 6px; flex-shrink: 0;
+    }
+
+    /* ── INSTALL ── */
+    .install-box {
+      background: var(--navy); border-radius: 16px;
+      padding: 40px 48px; color: white;
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px;
+      align-items: center;
+    }
+    @media (max-width: 700px) { .install-box { grid-template-columns: 1fr; padding: 32px 24px; } }
+    .install-box h3 { font-size: 1.5rem; font-weight: 800; margin-bottom: 10px; }
+    .install-box p  { color: #94a3b8; font-size: 0.95rem; margin-bottom: 24px; }
+    pre {
+      background: rgba(255,255,255,.07);
+      border: 1px solid rgba(255,255,255,.12);
+      border-radius: 10px; padding: 18px 20px;
+      font-size: 0.88rem; color: #e2e8f0;
+      overflow-x: auto; line-height: 1.8;
+    }
+    .cmd-comment { color: #64748b; }
+    .cmd-highlight { color: #93c5fd; }
+
+    /* ── FREE TIER NOTE ── */
+    .free-banner {
+      background: linear-gradient(135deg, #065f46, #047857);
+      border-radius: 14px; padding: 32px 36px;
+      color: white; display: flex; gap: 20px; align-items: center;
+      flex-wrap: wrap;
+    }
+    .free-banner .fb-icon { font-size: 2.8rem; flex-shrink: 0; }
+    .free-banner h3 { font-size: 1.2rem; font-weight: 700; margin-bottom: 6px; }
+    .free-banner p  { color: #a7f3d0; font-size: 0.92rem; }
+
+    /* ── FOOTER ── */
+    footer {
+      background: var(--navy); color: #94a3b8;
+      padding: 40px 2rem; text-align: center;
+      font-size: 0.88rem;
+    }
+    footer .footer-brand { color: white; font-size: 1.1rem; font-weight: 700; margin-bottom: 10px; }
+    footer a { color: #93c5fd; }
+    footer .footer-links { display: flex; gap: 24px; justify-content: center; flex-wrap: wrap; margin: 16px 0; }
+
+    /* ── RESPONSIVE ── */
+    @media (max-width: 600px) {
+      .install-box { grid-template-columns: minmax(0, 1fr); } pre { overflow-x: auto; }
+      .stats-strip { gap: 32px; }
+      .pipeline { flex-direction: column; }
+      .pipe-arrow { transform: rotate(90deg); }
+    }
+  </style>
+</head>
+<body>
+
+<nav>
+  <div class="nav-brand"><img src="../logo.png" alt="" width="30" height="30" style="border-radius:7px"> <span>JobPilot</span></div>
+  <div class="nav-right">
+  <div class="nav-links">
+    <a href="#demo">Demo</a>
+    <a href="#how-it-works">Nasıl kullanılır</a>
+    <a href="#features">Özellikler</a>
+    <a href="#install">Kurulum</a>
+    <a href="https://github.com/BKnmz/jobpilot" class="btn-nav">⭐ GitHub</a>
+  </div>
+  <details class="lang">
+    <summary title="Dil">🌐 TR</summary>
+    <div>
+      <a href="../" lang="en">English</a>
+      <a href="../de/" lang="de">Deutsch</a>
+      <a href="../tr/" lang="tr" aria-current="page">Türkçe</a>
+      <a href="../es/" lang="es">Español</a>
+    </div>
+  </details>
+  <a href="https://ko-fi.com/consultbknmz" class="btn-coffee" title="Küçük bir destek JobPilot'un ücretsiz kalmasını sağlar">☕ Bana bir kahve ısmarla</a>
+  </div>
+</nav>
+
+<section class="hero">
+  <img src="../logo.png" alt="JobPilot logosu" width="112" height="112" style="border-radius:26px; box-shadow:0 8px 28px rgba(0,0,0,.25); display:block; margin:0 auto 22px">
+  <div class="hero-badge">🆓 Ücretsiz · Açık kaynaklı · Bilgisayarınızda çalışır</div>
+  <h1>İş aramada<br/><span>otopilot</span></h1>
+  <p>CV'nizi yükleyin, hangi işi nerede aradığınızı yazın. JobPilot iş sitelerinde arar, her ilanı CV'nize göre puanlar ve ilana uygun bir CV'yi Word dosyası olarak yazar. Kontrol etmek ve göndermek size kalır.</p>
+  <div class="hero-ctas">
+    <a href="#install" class="btn-primary">
+      ⬇ Windows için JobPilot
+    </a>
+    <a href="https://github.com/BKnmz/jobpilot" class="btn-ghost">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.3 3.44 9.8 8.2 11.38.6.11.82-.26.82-.58v-2.03c-3.34.73-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.09-.74.08-.73.08-.73 1.2.09 1.84 1.24 1.84 1.24 1.07 1.83 2.8 1.3 3.49 1 .11-.78.42-1.3.76-1.6-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 013-.4c1.02.005 2.04.14 3 .4 2.28-1.55 3.29-1.23 3.29-1.23.65 1.66.24 2.88.12 3.18.77.84 1.23 1.91 1.23 3.22 0 4.61-2.81 5.63-5.48 5.92.43.37.81 1.1.81 2.22v3.29c0 .32.22.7.83.58C20.57 21.8 24 17.3 24 12 24 5.37 18.63 0 12 0z"/></svg>
+      GitHub'da görüntüle
+    </a>
+    <a href="#demo" class="btn-ghost">
+      ▶ Nasıl göründüğüne bakın
+    </a>
+  </div>
+  <p style="font-size:.9rem; color:#94a3b8; margin:20px auto 0;">Kurulum dosyası imzalı olmadığı için Windows bir uyarı gösterir. <strong>Ek bilgi</strong>'ye, ardından <strong>Yine de çalıştır</strong>'a tıklayın.<br/>Dosyalarınız bilgisayarınızda, <strong>Documents\JobPilot</strong> klasöründe kalır.</p>
+</section>
+
+<div class="stats-strip">
+  <div class="stat"><div class="stat-val">100%</div><div class="stat-lbl">Ücretsiz</div></div>
+  <div class="stat"><div class="stat-val">5</div><div class="stat-lbl">İş sitesi, ayrıca yapıştırdığınız her ilan</div></div>
+  <div class="stat"><div class="stat-val">4</div><div class="stat-lbl">Dil (EN · DE · TR · ES)</div></div>
+  <div class="stat"><div class="stat-val">0</div><div class="stat-lbl">Siz olmadan gönderilen başvuru</div></div>
+</div>
+
+<section id="demo" style="padding-bottom:0">
+  <div class="container" style="text-align:center">
+    <div class="section-label">Demo</div>
+    <h2>Nasıl göründüğüne bakın</h2>
+    <figure style="max-width:860px; margin:28px auto 0;">
+      <div style="border:1px solid var(--border); border-radius:14px; overflow:hidden; box-shadow:0 12px 40px rgba(15,23,42,.14);">
+        <img src="demo.png" width="1280" height="934" style="width:100%; height:auto; display:block" alt="JobPilot sayfası: CV'niz, aradığınız işler, İş bul düğmesi ve 8 puan alan bir ilan">
+      </div>
+      <figcaption style="margin-top:14px; color:var(--muted); font-size:.92rem;">Örnek verilerle uygulama. Yakında buraya kısa bir video gelecek.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="how-it-works">
+  <div class="container">
+    <div class="section-label">Nasıl kullanılır</div>
+    <h2>CV'nizden gönderilmiş başvuruya<br/>altı adım</h2>
+    <p class="section-sub">Her şey tek sayfada. Bir düğmenin ne yaptığını görmek için fareyle üzerine gelin.</p>
+
+    <div class="pipeline">
+      <div class="pipe-step">
+        <div class="ps-icon">👤</div>
+        <div class="ps-name">Siz</div>
+        <div class="ps-sub">CV'niz</div>
+      </div>
+      <div class="pipe-arrow">›</div>
+      <div class="pipe-step">
+        <div class="ps-icon">📍</div>
+        <div class="ps-name">Aranan iş</div>
+        <div class="ps-sub">İş ve yer</div>
+      </div>
+      <div class="pipe-arrow">›</div>
+      <div class="pipe-step">
+        <div class="ps-icon">🔍</div>
+        <div class="ps-name">İş bul</div>
+        <div class="ps-sub">Tek düğme</div>
+      </div>
+      <div class="pipe-arrow">›</div>
+      <div class="pipe-step">
+        <div class="ps-icon">✅</div>
+        <div class="ps-name">Seçin</div>
+        <div class="ps-sub">Karar sizin</div>
+      </div>
+      <div class="pipe-arrow">›</div>
+      <div class="pipe-step">
+        <div class="ps-icon">📄</div>
+        <div class="ps-name">CV</div>
+        <div class="ps-sub">Her ilana ayrı</div>
+      </div>
+      <div class="pipe-arrow">›</div>
+      <div class="pipe-step">
+        <div class="ps-icon">📤</div>
+        <div class="ps-name">Başvurun</div>
+        <div class="ps-sub">Siz gönderirsiniz</div>
+      </div>
+    </div>
+
+    <div class="steps">
+      <div class="step-card" data-step="1">
+        <div class="step-icon">👤</div>
+        <h3>CV'nizi yükleyin</h3>
+        <p>Word, PDF veya metin. Ücretsiz bir Google Gemini anahtarı yapıştırın ya da kendi bilgisayarınızdaki bir yapay zekâyı kullanın. Adınız, e-postanız ve telefonunuz CV'den okunur. Daha sonra <strong>Değiştir</strong> ile CV'yi ve bu bilgileri birlikte yenileyebilirsiniz.</p>
+      </div>
+      <div class="step-card" data-step="2">
+        <div class="step-icon">📍</div>
+        <h3>İşi ve yeri yazın</h3>
+        <p>JobPilot, CV'nize göre iş unvanları önerir. Uymayanları çıkarın, kendinizinkileri ekleyin ve bir şehir ya da ülke yazın. JobPilot daha sonra LinkedIn'de ve ülkeye göre StepStone, InfoJobs veya Kariyer.net'te arar.</p>
+      </div>
+      <div class="step-card" data-step="3">
+        <div class="step-icon">🔍</div>
+        <h3>İş bul'a tıklayın</h3>
+        <p>JobPilot, zaten kullandığınız tarayıcıda sekmeler açar ve en iyi eşleşmeleri orada okur. Tarayıcınız önce izin ister. Bir site giriş yapmanızı ya da insan olduğunuzu doğrulamanızı isterse bunu o sekmede yapın ve <strong>Devam et</strong>'e tıklayın. Her ilan 1 ile 10 arasında bir puan ve kısa bir gerekçe alır.</p>
+      </div>
+      <div class="step-card" data-step="4">
+        <div class="step-icon">✅</div>
+        <h3>Seçin</h3>
+        <p>Beğendiğiniz ilanlar için <strong>CV oluştur</strong>, diğerleri için <strong>Bana göre değil</strong>. Başka bir yerde ilan mı buldunuz? Bağlantısını veya metnini <strong>Kendiniz ilan ekleyin</strong> bölümüne yapıştırın.</p>
+      </div>
+      <div class="step-card" data-step="5">
+        <div class="step-icon">📄</div>
+        <h3>CV'nizi kontrol edin</h3>
+        <p>O ilana özel, ilanın dilinde bir Word dosyası: İngilizce, Almanca, Türkçe veya İspanyolca. Kullanmadan önce okuyun, özellikle sayılara ve tarihlere bakın. Yapay zekâ hata yapar.</p>
+      </div>
+      <div class="step-card" data-step="6">
+        <div class="step-icon">📤</div>
+        <h3>Kendiniz gönderin</h3>
+        <p>JobPilot hiçbir zaman başvuru göndermez. İş sitesinde başvurun, sonra <strong>Başvurdum</strong>'a tıklayın. <strong>Başvurularım</strong> bölümü durumu, notlarınızı ve takip tarihini saklar ve bunları Excel'e aktarır.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="features-bg" id="features">
+  <div class="container">
+    <div class="section-label">Özellikler</div>
+    <h2>İhtiyacınız olan her şey,<br/>fazlası değil</h2>
+    <p class="section-sub">Kontrolü elden bırakmadan hızlanmak isteyen iş arayanlar için.</p>
+    <div class="features-grid">
+      <div class="feature">
+        <div class="feature-icon">🎯</div>
+        <div>
+          <h3>Her ilana bir puan</h3>
+          <p>CV'nize göre 1 ile 10 arasında; kısa bir gerekçeyle, karşıladığınız ve karşılamadığınız koşullarla birlikte.</p>
+        </div>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">✍️</div>
+        <div>
+          <h3>Her ilana ayrı bir CV</h3>
+          <p>Kendi deneyiminiz, ilanın istediği sıraya göre düzenlenir. JobPilot, yapay zekâya CV'nizde olmayan hiçbir şeyi eklememesini söyler. Yine de kontrol edin: Yapay zekâ hata yapar.</p>
+        </div>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">🌍</div>
+        <div>
+          <h3>Dört dil</h3>
+          <p>Uygulama ve CV'ler İngilizce, Almanca, Türkçe ve İspanyolca olarak kullanılabilir. Her CV çevrilmez, doğrudan o dilde yazılır.</p>
+        </div>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">🌐</div>
+        <div>
+          <h3>Büyük iş siteleri</h3>
+          <p>LinkedIn, ayrıca ülkeye göre StepStone, InfoJobs veya Kariyer.net. Indeed, kendi arama bağlantınızla çalışır. Diğer sitelerden ilanın bağlantısını veya metnini yapıştırabilirsiniz.</p>
+        </div>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">🔒</div>
+        <div>
+          <h3>Verilerinizin nereye gideceğine siz karar verirsiniz</h3>
+          <p>Dosyalarınız, ilanlarınız ve anahtarınız bilgisayarınızda kalır. İlanları puanlamak ve CV yazmak için CV'niz ve ilan metni, seçtiğiniz yapay zekâ hizmetine gönderilir. Kendi bilgisayarınızdaki bir yapay zekâyla (Ollama veya LM Studio) bilgisayarınızdan çıkmazlar.</p>
+        </div>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">🆓</div>
+        <div>
+          <h3>Ücretsiz bir yapay zekâ anahtarıyla çalışır</h3>
+          <p>Google Gemini anahtarı ücretsizdir ve kredi kartı gerektirmez. Günlük sınırları değişebilir. OpenAI, Mistral ve diğerleri de olur.</p>
+        </div>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">📁</div>
+        <div>
+          <h3>Sade Word dosyaları</h3>
+          <p>Tablo ve grafik içermeyen sade bir düzen: İnsanlar ve işe alım yazılımları kolayca okur, siz de kolayca düzenlersiniz.</p>
+        </div>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">📋</div>
+        <div>
+          <h3>Tüm başvurular tek listede</h3>
+          <p>Durum, notlar ve takip hatırlatması; Excel'e aktarılabilir.</p>
+        </div>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">✋</div>
+        <div>
+          <h3>İş sitelerine karşı özenli</h3>
+          <p>JobPilot yalnızca okur; yavaşça ve her seferinde birkaç sayfa. Bir site giriş ya da güvenlik kontrolü istediğinde durur ve sıra size geçer. Bazı iş siteleri otomatik araçlara izin vermez; kullanım koşullarına bakın.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="container">
+    <div class="free-banner">
+      <div class="fb-icon">🆓</div>
+      <div>
+        <h3>Ücretsiz ve açık kaynaklı, abonelik yok</h3>
+        <p>JobPilot ücretsizdir. Yapay zekâ için ücretsiz bir Google Gemini anahtarı gerekir: <a href="https://aistudio.google.com/app/apikey" style="color:#6ee7b7">aistudio.google.com</a>. Kendi bilgisayarınızdaki bir yapay zekâ da olur. İş sitelerinde arama yapmak yapay zekâ kullanmaz.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="support">
+  <div class="container" style="text-align:center;">
+    <h2>JobPilot ücretsiz kalsın</h2>
+    <p style="max-width:560px; margin: 12px auto 24px; color:#64748b;">JobPilot boş zamanlarda geliştiriliyor. Sizi bir akşam boyu kopyalayıp yapıştırmaktan kurtardıysa, küçük bir destek, iş siteleri sayfalarını değiştirdiğinde programın güncel kalmasına yardım eder.</p>
+    <a href="https://ko-fi.com/consultbknmz" class="btn-primary" style="display:inline-flex;">☕ Bana bir kahve ısmarla</a>
+    <p style="max-width:560px; margin: 28px auto 0; color:#64748b; font-size:0.92rem;"><strong>Yakında: JobPilot Pro.</strong> Kendi yazdığınız metinlerden öğrenen, sizin üslubunuzla yazılmış ön yazılar: İngilizce, Almanca ve Türkçe.</p>
+  </div>
+</section>
+
+<section id="install" style="background: var(--navy); padding: 80px 2rem;">
+  <div class="container">
+    <div style="text-align:center; margin-bottom: 52px;">
+      <div class="section-label" style="color:#93c5fd">Başlayın</div>
+      <h2 style="color:white">3 dakikada kullanıma hazır</h2>
+      <p style="color:#94a3b8; max-width:520px; margin: 0 auto;">Windows'ta Microsoft Edge ile geliştirildi ve test edildi (Chrome da tanınır). Python yalnızca B seçeneği için gerekir.</p>
+    </div>
+    <div class="install-box">
+      <div>
+        <h3>A seçeneği: kurulum dosyası</h3>
+        <p>En son sürümün Windows kurulum dosyasını indirip çalıştırın, sonra <strong>JobPilot</strong>'u Başlat menüsünden veya masaüstünden açın. Python gerekmez.</p>
+        <p><strong>Windows sizi uyaracak.</strong> İmza her yıl para tutar; JobPilot ücretsiz olduğu için kurulum dosyası imzalı değildir. Dosyayı yalnızca bu sayfadan veya GitHub'dan indirin. Sonra <strong>Ek bilgi</strong>'ye ve <strong>Yine de çalıştır</strong>'a tıklayın. Böyle bir düğme yoksa Smart App Control bilgisayarınızda imzasız uygulamaları engelliyordur ve JobPilot orada çalışmayabilir.</p>
+        <p style="margin:0"><strong style="color:#93c5fd">Kurulum dosyası yakında ilk sürümle birlikte gelecek.</strong> O zamana kadar B seçeneğini kullanın.</p>
+      </div>
+      <div>
+        <h3>B seçeneği: kaynak koddan</h3>
+        <p>Kurulum dosyası yok, dolayısıyla uyarı da yok. Python 3.11 veya daha yenisi, Git ve bir komut penceresi gerekir.</p>
+        <pre><span class="cmd-comment"># İndir</span>
+git clone https://github.com/<span class="cmd-highlight">BKnmz</span>/jobpilot.git
+cd jobpilot
+
+<span class="cmd-comment"># Kur</span>
+pip install -e .
+
+<span class="cmd-comment"># Başlat (tarayıcınızı açar)</span>
+python -m jobpilot</pre>
+      </div>
+    </div>
+    <p style="text-align:center; color:#64748b; margin-top: 28px; font-size:0.88rem;">
+      Ardından CV'nizi yükleyin ve yapay zekâ anahtarınızı yapıştırın. JobPilot, anahtarı nereden alacağınızı gösterir.
+    </p>
+  </div>
+</section>
+
+<footer>
+  <div class="footer-brand">🚀 JobPilot</div>
+  <p>İş bulun, her ilan için ayrı bir CV hazırlayın. Ücretsiz ve açık kaynaklı.</p>
+  <div class="footer-links">
+    <a href="https://github.com/BKnmz/jobpilot">GitHub</a>
+    <a href="https://github.com/BKnmz/jobpilot/issues">Hata bildir (İngilizce)</a>
+    <a href="https://ko-fi.com/consultbknmz">Bana bir kahve ısmarla</a>
+    <a href="https://aistudio.google.com/app/apikey">Ücretsiz Gemini anahtarı al</a>
+    <a href="https://github.com/BKnmz/jobpilot/blob/main/README.md">Belgeler (İngilizce)</a>
+  </div>
+  <p style="margin-top: 16px; font-size: 0.8rem;">MIT Lisansı · Streamlit, Playwright ve Google Gemini ile geliştirildi</p>
+</footer>
+
+</body>
+</html>

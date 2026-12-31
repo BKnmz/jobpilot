@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<!-- Written by tools/build_site.py from docs/index.html. Do not edit. -->
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JobPilot: Jobs finden und für jeden einen Lebenslauf schreiben</title>
+  <meta name="description" content="JobPilot durchsucht die Jobportale, vergleicht jede Stelle mit Ihrem Lebenslauf und schreibt einen passenden Lebenslauf in Word. Kostenlos, quelloffen, läuft auf Ihrem Computer." />
+  <link rel="icon" type="image/png" href="../logo.png" />
+  <link rel="canonical" href="https://bknmz.github.io/jobpilot/de/" />
+  <link rel="alternate" hreflang="en" href="https://bknmz.github.io/jobpilot/" />
+  <link rel="alternate" hreflang="de" href="https://bknmz.github.io/jobpilot/de/" />
+  <link rel="alternate" hreflang="tr" href="https://bknmz.github.io/jobpilot/tr/" />
+  <link rel="alternate" hreflang="es" href="https://bknmz.github.io/jobpilot/es/" />
+  <link rel="alternate" hreflang="x-default" href="https://bknmz.github.io/jobpilot/" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --navy:   #0f172a;
+      --blue:   #1e40af;
+      --blue2:  #2563eb;
+      --blue3:  #3b82f6;
+      --light:  #eff6ff;
+      --text:   #1e293b;
+      --muted:  #64748b;
+      --border: #e2e8f0;
+      --white:  #ffffff;
+    }
+
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+      color: var(--text);
+      background: var(--white);
+      line-height: 1.6;
+    }
+
+    a { color: var(--blue2); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    /* ── NAV ── */
+    nav {
+      position: sticky; top: 0; z-index: 100;
+      background: rgba(255,255,255,.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      padding: 0 2rem;
+      display: flex; align-items: center; justify-content: space-between;
+      height: 60px;
+    }
+    .nav-brand { font-size: 1.2rem; font-weight: 700; color: var(--navy); display: flex; align-items: center; gap: 8px; }
+    .nav-links { display: flex; gap: 2rem; font-size: 0.9rem; font-weight: 500; color: var(--muted); }
+    .nav-links a { color: var(--muted); }
+    .nav-links a:hover { color: var(--blue2); text-decoration: none; }
+    .btn-nav {
+      background: var(--blue2); color: white !important;
+      padding: 7px 18px; border-radius: 8px; font-weight: 600; font-size: 0.88rem;
+    }
+    .btn-nav:hover { background: var(--blue); text-decoration: none !important; }
+
+    .nav-right { display: flex; align-items: center; gap: 2rem; }
+    .nav-links { align-items: center; }
+    .btn-coffee {
+      background: #ffdd57; color: #1e293b !important; white-space: nowrap;
+      padding: 7px 16px; border-radius: 8px; font-weight: 600; font-size: 0.88rem;
+    }
+    .btn-coffee:hover { background: #ffd029; text-decoration: none !important; }
+    .lang { position: relative; font-size: 0.9rem; font-weight: 500; }
+    .lang summary { cursor: pointer; padding: 7px 0; color: var(--muted); white-space: nowrap; }
+    .lang div {
+      position: absolute; right: 0; top: 100%; min-width: 130px; padding: 6px 0;
+      background: var(--white); border: 1px solid var(--border); border-radius: 10px;
+      box-shadow: 0 8px 24px rgba(15,23,42,.14);
+    }
+    .lang a { display: block; padding: 9px 16px; color: var(--text); }
+    .lang a:hover { background: var(--light); text-decoration: none; }
+    .lang a[aria-current] { font-weight: 700; }
+    @media (max-width: 960px) { .nav-links { display: none; } }
+    @media (max-width: 480px) { nav { padding: 0 1rem; } .nav-right { gap: 1rem; } .nav-brand span { display: none; } }
+
+    /* ── HERO ── */
+    .hero {
+      background: linear-gradient(135deg, #534DBB 0%, #341F6E 55%, #743095 100%);
+      padding: 90px 2rem 80px;
+      text-align: center;
+      color: white;
+    }
+    .hero-badge {
+      display: inline-block;
+      background: rgba(255,255,255,.12);
+      border: 1px solid rgba(255,255,255,.2);
+      border-radius: 20px;
+      padding: 5px 16px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      letter-spacing: .4px;
+      margin-bottom: 24px;
+      color: #93c5fd;
+    }
+    .hero h1 {
+      font-size: clamp(2.2rem, 5vw, 3.6rem);
+      font-weight: 800;
+      letter-spacing: -1px;
+      line-height: 1.15;
+      margin-bottom: 20px;
+    }
+    .hero h1 span { color: #93c5fd; }
+    .hero p {
+      font-size: 1.15rem;
+      color: #cbd5e1;
+      max-width: 600px;
+      margin: 0 auto 36px;
+    }
+    .hero-ctas { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
+    .btn-primary {
+      background: var(--blue3); color: white;
+      padding: 13px 28px; border-radius: 10px;
+      font-weight: 700; font-size: 1rem;
+      display: inline-flex; align-items: center; gap: 8px;
+      transition: background .15s, transform .1s;
+    }
+    .btn-primary:hover { background: #2563eb; transform: translateY(-1px); text-decoration: none; color: white; }
+    .btn-ghost {
+      background: rgba(255,255,255,.1); color: white;
+      border: 1px solid rgba(255,255,255,.25);
+      padding: 13px 28px; border-radius: 10px;
+      font-weight: 600; font-size: 1rem;
+      display: inline-flex; align-items: center; gap: 8px;
+      transition: background .15s;
+    }
+    .btn-ghost:hover { background: rgba(255,255,255,.18); text-decoration: none; color: white; }
+
+    .hero p strong, .install-box p strong { color: white; }
+
+    /* ── STATS STRIP ── */
+    .stats-strip {
+      background: var(--light);
+      border-bottom: 1px solid var(--border);
+      padding: 28px 2rem;
+      display: flex; justify-content: center; gap: 60px; flex-wrap: wrap;
+    }
+    .stat { text-align: center; }
+    .stat-val { font-size: 1.9rem; font-weight: 800; color: var(--blue); }
+    .stat-lbl { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; margin-top: 2px; }
+
+    /* ── SECTIONS ── */
+    section { padding: 80px 2rem; }
+    .container { max-width: 1100px; margin: 0 auto; }
+    .section-label {
+      font-size: 0.78rem; font-weight: 700; color: var(--blue3);
+      text-transform: uppercase; letter-spacing: 1px; margin-bottom: 10px;
+    }
+    h2 {
+      font-size: clamp(1.6rem, 3vw, 2.3rem);
+      font-weight: 800; letter-spacing: -.5px;
+      color: var(--navy); margin-bottom: 14px;
+    }
+    .section-sub { font-size: 1.05rem; color: var(--muted); max-width: 580px; margin-bottom: 52px; }
+
+    /* ── HOW IT WORKS ── */
+    .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 24px; }
+    .step-card {
+      background: var(--white); border: 1px solid var(--border);
+      border-radius: 14px; padding: 28px 24px;
+      position: relative; overflow: hidden;
+      transition: box-shadow .2s, transform .15s;
+    }
+    .step-card:hover { box-shadow: 0 8px 30px rgba(0,0,0,.09); transform: translateY(-3px); }
+    .step-card::before {
+      content: attr(data-step);
+      position: absolute; top: 16px; right: 20px;
+      font-size: 3.5rem; font-weight: 900;
+      color: var(--blue3); opacity: .07;
+      line-height: 1;
+    }
+    .step-icon { font-size: 2rem; margin-bottom: 14px; }
+    .step-card h3 { font-size: 1rem; font-weight: 700; color: var(--navy); margin-bottom: 8px; }
+    .step-card p  { font-size: 0.88rem; color: var(--muted); }
+
+    /* ── FEATURES ── */
+    .features-bg { background: var(--light); }
+    .features-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+    .feature {
+      background: white; border: 1px solid var(--border);
+      border-radius: 12px; padding: 24px;
+      display: flex; gap: 16px; align-items: flex-start;
+    }
+    .feature-icon {
+      background: var(--light); border-radius: 10px;
+      width: 44px; height: 44px; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.3rem;
+    }
+    .feature h3 { font-size: 0.95rem; font-weight: 700; color: var(--navy); margin-bottom: 5px; }
+    .feature p  { font-size: 0.85rem; color: var(--muted); }
+
+    /* ── PIPELINE VISUAL ── */
+    .pipeline {
+      display: flex; align-items: center; justify-content: center;
+      gap: 0; flex-wrap: wrap; margin: 48px 0;
+    }
+    .pipe-step {
+      background: white; border: 2px solid var(--border);
+      border-radius: 12px; padding: 18px 22px;
+      text-align: center; min-width: 130px;
+      transition: border-color .2s, box-shadow .2s;
+    }
+    .pipe-step:hover { border-color: var(--blue3); box-shadow: 0 4px 16px rgba(59,130,246,.15); }
+    .pipe-step .ps-icon { font-size: 1.8rem; margin-bottom: 6px; }
+    .pipe-step .ps-name { font-size: 0.82rem; font-weight: 700; color: var(--navy); }
+    .pipe-step .ps-sub  { font-size: 0.74rem; color: var(--muted); margin-top: 2px; }
+    .pipe-arrow {
+      color: var(--blue3); font-size: 1.4rem; font-weight: 700;
+      padding: 0 6px; flex-shrink: 0;
+    }
+
+    /* ── INSTALL ── */
+    .install-box {
+      background: var(--navy); border-radius: 16px;
+      padding: 40px 48px; color: white;
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px;
+      align-items: center;
+    }
+    @media (max-width: 700px) { .install-box { grid-template-columns: 1fr; padding: 32px 24px; } }
+    .install-box h3 { font-size: 1.5rem; font-weight: 800; margin-bottom: 10px; }
+    .install-box p  { color: #94a3b8; font-size: 0.95rem; margin-bottom: 24px; }
+    pre {
+      background: rgba(255,255,255,.07);
+      border: 1px solid rgba(255,255,255,.12);
+      border-radius: 10px; padding: 18px 20px;
+      font-size: 0.88rem; color: #e2e8f0;
+      overflow-x: auto; line-height: 1.8;
+    }
+    .cmd-comment { color: #64748b; }
+    .cmd-highlight { color: #93c5fd; }
+
+    /* ── FREE TIER NOTE ── */
+    .free-banner {
+      background: linear-gradient(135deg, #065f46, #047857);
+      border-radius: 14px; padding: 32px 36px;
+      color: white; display: flex; gap: 20px; align-items: center;
+      flex-wrap: wrap;
+    }
+    .free-banner .fb-icon { font-size: 2.8rem; flex-shrink: 0; }
+    .free-banner h3 { font-size: 1.2rem; font-weight: 700; margin-bottom: 6px; }
+    .free-banner p  { color: #a7f3d0; font-size: 0.92rem; }
+
+    /* ── FOOTER ── */
+    footer {
+      background: var(--navy); color: #94a3b8;
+      padding: 40px 2rem; text-align: center;
+      font-size: 0.88rem;
+    }
+    footer .footer-brand { color: white; font-size: 1.1rem; font-weight: 700; margin-bottom: 10px; }
+    footer a { color: #93c5fd; }
+    footer .footer-links { display: flex; gap: 24px; justify-content: center; flex-wrap: wrap; margin: 16px 0; }
+
+    /* ── RESPONSIVE ── */
+    @media (max-width: 600px) {
+      .install-box { grid-template-columns: minmax(0, 1fr); } pre { overflow-x: auto; }
+      .stats-strip { gap: 32px; }
+      .pipeline { flex-direction: column; }
+      .pipe-arrow { transform: rotate(90deg); }
+    }
+  </style>
+</head>
+<body>
+
+<nav>
+  <div class="nav-brand"><img src="../logo.png" alt="" width="30" height="30" style="border-radius:7px"> <span>JobPilot</span></div>
+  <div class="nav-right">
+  <div class="nav-links">
+    <a href="#demo">Demo</a>
+    <a href="#how-it-works">Anleitung</a>
+    <a href="#features">Funktionen</a>
+    <a href="#install">Installation</a>
+    <a href="https://github.com/BKnmz/jobpilot" class="btn-nav">⭐ GitHub</a>
+  </div>
+  <details class="lang">
+    <summary title="Sprache">🌐 DE</summary>
+    <div>
+      <a href="../" lang="en">English</a>
+      <a href="../de/" lang="de" aria-current="page">Deutsch</a>
+      <a href="../tr/" lang="tr">Türkçe</a>
+      <a href="../es/" lang="es">Español</a>
+    </div>
+  </details>
+  <a href="https://ko-fi.com/consultbknmz" class="btn-coffee" title="Ein kleiner Beitrag hält JobPilot kostenlos">☕ Kaffee spendieren</a>
+  </div>
+</nav>
+
+<section class="hero">
+  <img src="../logo.png" alt="JobPilot-Logo" width="112" height="112" style="border-radius:26px; box-shadow:0 8px 28px rgba(0,0,0,.25); display:block; margin:0 auto 22px">
+  <div class="hero-badge">🆓 Kostenlos · Quelloffen · Läuft auf Ihrem Computer</div>
+  <h1>Jobsuche mit<br/><span>Autopilot</span></h1>
+  <p>Laden Sie Ihren Lebenslauf und sagen Sie, welche Stelle Sie suchen und wo. JobPilot durchsucht die Jobportale, vergleicht jede Stelle mit Ihrem Lebenslauf und schreibt einen passenden Lebenslauf in Word. Sie prüfen ihn und bewerben sich selbst.</p>
+  <div class="hero-ctas">
+    <a href="#install" class="btn-primary">
+      ⬇ JobPilot für Windows holen
+    </a>
+    <a href="https://github.com/BKnmz/jobpilot" class="btn-ghost">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.3 3.44 9.8 8.2 11.38.6.11.82-.26.82-.58v-2.03c-3.34.73-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.09-.74.08-.73.08-.73 1.2.09 1.84 1.24 1.84 1.24 1.07 1.83 2.8 1.3 3.49 1 .11-.78.42-1.3.76-1.6-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 013-.4c1.02.005 2.04.14 3 .4 2.28-1.55 3.29-1.23 3.29-1.23.65 1.66.24 2.88.12 3.18.77.84 1.23 1.91 1.23 3.22 0 4.61-2.81 5.63-5.48 5.92.43.37.81 1.1.81 2.22v3.29c0 .32.22.7.83.58C20.57 21.8 24 17.3 24 12 24 5.37 18.63 0 12 0z"/></svg>
+      Auf GitHub ansehen
+    </a>
+    <a href="#demo" class="btn-ghost">
+      ▶ So sieht es aus
+    </a>
+  </div>
+  <p style="font-size:.9rem; color:#94a3b8; margin:20px auto 0;">Windows zeigt eine Warnung, weil das Installationsprogramm nicht signiert ist. Klicken Sie auf <strong>Weitere Informationen</strong>, dann auf <strong>Trotzdem ausführen</strong>.<br/>Ihre Dateien bleiben auf Ihrem PC unter <strong>Documents\JobPilot</strong>.</p>
+</section>
+
+<div class="stats-strip">
+  <div class="stat"><div class="stat-val">100%</div><div class="stat-lbl">Kostenlos</div></div>
+  <div class="stat"><div class="stat-val">5</div><div class="stat-lbl">Jobportale, dazu jede Stelle, die Sie einfügen</div></div>
+  <div class="stat"><div class="stat-val">4</div><div class="stat-lbl">Sprachen (EN · DE · TR · ES)</div></div>
+  <div class="stat"><div class="stat-val">0</div><div class="stat-lbl">Bewerbungen ohne Ihr Zutun</div></div>
+</div>
+
+<section id="demo" style="padding-bottom:0">
+  <div class="container" style="text-align:center">
+    <div class="section-label">Demo</div>
+    <h2>So sieht es aus</h2>
+    <figure style="max-width:860px; margin:28px auto 0;">
+      <div style="border:1px solid var(--border); border-radius:14px; overflow:hidden; box-shadow:0 12px 40px rgba(15,23,42,.14);">
+        <img src="demo.png" width="1280" height="934" style="width:100%; height:auto; display:block" alt="Die Seite von JobPilot: Ihr Lebenslauf, die gesuchten Stellen, die Schaltfläche „Jobs finden“ und eine Stelle mit der Bewertung 8">
+      </div>
+      <figcaption style="margin-top:14px; color:var(--muted); font-size:.92rem;">Die App mit Beispieldaten. Hier folgt bald ein kurzes Video.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="how-it-works">
+  <div class="container">
+    <div class="section-label">Anleitung</div>
+    <h2>In sechs Schritten vom Lebenslauf<br/>zur Bewerbung</h2>
+    <p class="section-sub">Alles steht auf einer Seite. Zeigen Sie mit der Maus auf eine Schaltfläche, um zu sehen, was sie tut.</p>
+
+    <div class="pipeline">
+      <div class="pipe-step">
+        <div class="ps-icon">👤</div>
+        <div class="ps-name">Sie</div>
+        <div class="ps-sub">Ihr Lebenslauf</div>
+      </div>
+      <div class="pipe-arrow">›</div>
+      <div class="pipe-step">
+        <div class="ps-icon">📍</div>
+        <div class="ps-name">Gesucht</div>
+        <div class="ps-sub">Stelle und Ort</div>
+      </div>
+      <div class="pipe-arrow">›</div>
+      <div class="pipe-step">
+        <div class="ps-icon">🔍</div>
+        <div class="ps-name">Jobs finden</div>
+        <div class="ps-sub">Eine Schaltfläche</div>
+      </div>
+      <div class="pipe-arrow">›</div>
+      <div class="pipe-step">
+        <div class="ps-icon">✅</div>
+        <div class="ps-name">Auswählen</div>
+        <div class="ps-sub">Sie entscheiden</div>
+      </div>
+      <div class="pipe-arrow">›</div>
+      <div class="pipe-step">
+        <div class="ps-icon">📄</div>
+        <div class="ps-name">Lebenslauf</div>
+        <div class="ps-sub">Einer pro Stelle</div>
+      </div>
+      <div class="pipe-arrow">›</div>
+      <div class="pipe-step">
+        <div class="ps-icon">📤</div>
+        <div class="ps-name">Bewerben</div>
+        <div class="ps-sub">Sie senden selbst</div>
+      </div>
+    </div>
+
+    <div class="steps">
+      <div class="step-card" data-step="1">
+        <div class="step-icon">👤</div>
+        <h3>Lebenslauf laden</h3>
+        <p>Word, PDF oder Text. Fügen Sie einen kostenlosen Google-Gemini-Schlüssel ein oder nutzen Sie eine KI auf Ihrem eigenen Computer. Name, E-Mail und Telefon werden aus dem Lebenslauf gelesen. Mit <strong>Ändern</strong> tauschen Sie später den Lebenslauf samt diesen Angaben aus.</p>
+      </div>
+      <div class="step-card" data-step="2">
+        <div class="step-icon">📍</div>
+        <h3>Stelle und Ort angeben</h3>
+        <p>JobPilot schlägt anhand Ihres Lebenslaufs Berufsbezeichnungen vor. Entfernen Sie, was nicht passt, ergänzen Sie eigene und geben Sie eine Stadt oder ein Land ein. JobPilot sucht dann auf LinkedIn und je nach Land auf StepStone, InfoJobs oder Kariyer.net.</p>
+      </div>
+      <div class="step-card" data-step="3">
+        <div class="step-icon">🔍</div>
+        <h3>Auf „Jobs finden“ klicken</h3>
+        <p>JobPilot öffnet Tabs in dem Browser, den Sie ohnehin nutzen, und liest dort die besten Treffer. Ihr Browser fragt vorher um Erlaubnis. Wenn eine Seite eine Anmeldung oder die Bestätigung verlangt, dass Sie ein Mensch sind, erledigen Sie das in ihrem Tab und klicken Sie auf <strong>Weiter</strong>. Jede Stelle bekommt eine Bewertung von 1 bis 10 und eine kurze Begründung.</p>
+      </div>
+      <div class="step-card" data-step="4">
+        <div class="step-icon">✅</div>
+        <h3>Auswählen</h3>
+        <p><strong>Lebenslauf erstellen</strong> für die Stellen, die Ihnen gefallen, <strong>Nichts für mich</strong> für den Rest. Sie haben anderswo eine Stelle gefunden? Fügen Sie den Link oder den Text unter <strong>Stelle selbst hinzufügen</strong> ein.</p>
+      </div>
+      <div class="step-card" data-step="5">
+        <div class="step-icon">📄</div>
+        <h3>Lebenslauf prüfen</h3>
+        <p>Eine Word-Datei für genau diese Stelle, in der Sprache der Anzeige: Englisch, Deutsch, Türkisch oder Spanisch. Lesen Sie sie, bevor Sie sie verwenden, vor allem Zahlen und Daten. KI macht Fehler.</p>
+      </div>
+      <div class="step-card" data-step="6">
+        <div class="step-icon">📤</div>
+        <h3>Selbst bewerben</h3>
+        <p>JobPilot verschickt nie eine Bewerbung. Bewerben Sie sich auf dem Jobportal und klicken Sie dann auf <strong>Beworben</strong>. <strong>Meine Bewerbungen</strong> merkt sich den Stand, Ihre Notizen und den Termin zum Nachfragen und exportiert alles nach Excel.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="features-bg" id="features">
+  <div class="container">
+    <div class="section-label">Funktionen</div>
+    <h2>Alles, was Sie brauchen,<br/>und nichts, was stört</h2>
+    <p class="section-sub">Für alle, die bei der Jobsuche schneller sein und die Kontrolle behalten wollen.</p>
+    <div class="features-grid">
+      <div class="feature">
+        <div class="feature-icon">🎯</div>
+        <div>
+          <h3>Eine Bewertung für jede Stelle</h3>
+          <p>Von 1 bis 10 im Vergleich mit Ihrem Lebenslauf, mit kurzer Begründung und den Anforderungen, die Sie erfüllen oder die Ihnen fehlen.</p>
+        </div>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">✍️</div>
+        <div>
+          <h3>Ein Lebenslauf für jede Stelle</h3>
+          <p>Ihre eigene Erfahrung, so geordnet, wie es die Stelle verlangt. JobPilot weist die KI an, nichts hinzuzufügen, was nicht in Ihrem Lebenslauf steht. Prüfen Sie ihn trotzdem: KI macht Fehler.</p>
+        </div>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">🌍</div>
+        <div>
+          <h3>Vier Sprachen</h3>
+          <p>Die App und die Lebensläufe gibt es auf Englisch, Deutsch, Türkisch und Spanisch. Jeder Lebenslauf wird direkt in der jeweiligen Sprache geschrieben, nicht übersetzt.</p>
+        </div>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">🌐</div>
+        <div>
+          <h3>Die großen Jobportale</h3>
+          <p>LinkedIn, dazu je nach Land StepStone, InfoJobs oder Kariyer.net. Indeed funktioniert mit Ihrem eigenen Suchlink. Von jeder anderen Seite fügen Sie den Link oder den Text einer Stelle ein.</p>
+        </div>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">🔒</div>
+        <div>
+          <h3>Sie entscheiden, wohin Ihre Daten gehen</h3>
+          <p>Ihre Dateien, Stellen und Ihr Schlüssel bleiben auf Ihrem Computer. Um Stellen zu bewerten und Lebensläufe zu schreiben, werden Ihr Lebenslauf und die Stellenanzeige an den KI-Dienst gesendet, den Sie auswählen. Mit einer KI auf Ihrem eigenen Computer (Ollama oder LM Studio) verlassen sie ihn nicht.</p>
+        </div>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">🆓</div>
+        <div>
+          <h3>Funktioniert mit einem kostenlosen KI-Schlüssel</h3>
+          <p>Ein Google-Gemini-Schlüssel ist kostenlos und braucht keine Kreditkarte. Die Tageslimits können sich ändern. OpenAI, Mistral und andere gehen auch.</p>
+        </div>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">📁</div>
+        <div>
+          <h3>Einfache Word-Dateien</h3>
+          <p>Ein schlichtes Layout ohne Tabellen und Grafiken, gut lesbar für Menschen und Bewerbungssoftware und leicht von Ihnen zu bearbeiten.</p>
+        </div>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">📋</div>
+        <div>
+          <h3>Alle Bewerbungen in einer Liste</h3>
+          <p>Stand, Notizen und eine Erinnerung ans Nachfragen, mit Export nach Excel.</p>
+        </div>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">✋</div>
+        <div>
+          <h3>Rücksichtsvoll gegenüber Jobportalen</h3>
+          <p>JobPilot liest nur, langsam und wenige Seiten auf einmal. Wenn ein Portal eine Anmeldung oder eine Sicherheitsprüfung verlangt, hält es an und Sie übernehmen. Manche Jobportale erlauben keine automatischen Werkzeuge; prüfen Sie deren Nutzungsbedingungen.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="container">
+    <div class="free-banner">
+      <div class="fb-icon">🆓</div>
+      <div>
+        <h3>Kostenlos und quelloffen, kein Abo</h3>
+        <p>JobPilot kostet nichts. Für die KI brauchen Sie einen kostenlosen Google-Gemini-Schlüssel von <a href="https://aistudio.google.com/app/apikey" style="color:#6ee7b7">aistudio.google.com</a>, oder eine KI auf Ihrem eigenen Computer. Die Suche auf den Jobportalen nutzt keine KI.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="support">
+  <div class="container" style="text-align:center;">
+    <h2>Damit JobPilot kostenlos bleibt</h2>
+    <p style="max-width:560px; margin: 12px auto 24px; color:#64748b;">JobPilot entsteht in der Freizeit. Wenn es Ihnen einen Abend mit Kopieren und Einfügen erspart hat, hilft ein kleiner Beitrag, es zu pflegen, wenn Jobportale ihre Seiten ändern.</p>
+    <a href="https://ko-fi.com/consultbknmz" class="btn-primary" style="display:inline-flex;">☕ Kaffee spendieren</a>
+    <p style="max-width:560px; margin: 28px auto 0; color:#64748b; font-size:0.92rem;"><strong>In Arbeit: JobPilot Pro.</strong> Anschreiben in Ihrem eigenen Stil, auf Englisch, Deutsch und Türkisch, gelernt aus Texten, die Sie selbst geschrieben haben.</p>
+  </div>
+</section>
+
+<section id="install" style="background: var(--navy); padding: 80px 2rem;">
+  <div class="container">
+    <div style="text-align:center; margin-bottom: 52px;">
+      <div class="section-label" style="color:#93c5fd">Los geht's</div>
+      <h2 style="color:white">In 3 Minuten startklar</h2>
+      <p style="color:#94a3b8; max-width:520px; margin: 0 auto;">Entwickelt und getestet unter Windows mit Microsoft Edge (Chrome wird auch erkannt). Python brauchen Sie nur für Option B.</p>
+    </div>
+    <div class="install-box">
+      <div>
+        <h3>Option A: Installationsprogramm</h3>
+        <p>Laden Sie das Windows-Installationsprogramm der neuesten Version herunter, führen Sie es aus und öffnen Sie dann <strong>JobPilot</strong> über das Startmenü oder den Desktop. Python ist nicht nötig.</p>
+        <p><strong>Windows wird Sie warnen.</strong> Eine Signatur kostet jedes Jahr Geld, und JobPilot ist kostenlos, deshalb hat das Installationsprogramm keine. Laden Sie es nur von dieser Seite oder von GitHub herunter. Klicken Sie dann auf <strong>Weitere Informationen</strong> und <strong>Trotzdem ausführen</strong>. Fehlt diese Schaltfläche, blockiert Smart App Control auf Ihrem PC unsignierte Apps, und JobPilot läuft dort möglicherweise nicht.</p>
+        <p style="margin:0"><strong style="color:#93c5fd">Das Installationsprogramm kommt bald mit der ersten Version.</strong> Nutzen Sie bis dahin Option B.</p>
+      </div>
+      <div>
+        <h3>Option B: aus dem Quellcode</h3>
+        <p>Kein Installationsprogramm, also keine Warnung. Sie brauchen Python 3.11 oder neuer, Git und ein Befehlsfenster.</p>
+        <pre><span class="cmd-comment"># Herunterladen</span>
+git clone https://github.com/<span class="cmd-highlight">BKnmz</span>/jobpilot.git
+cd jobpilot
+
+<span class="cmd-comment"># Installieren</span>
+pip install -e .
+
+<span class="cmd-comment"># Starten (öffnet Ihren Browser)</span>
+python -m jobpilot</pre>
+      </div>
+    </div>
+    <p style="text-align:center; color:#64748b; margin-top: 28px; font-size:0.88rem;">
+      Laden Sie dann Ihren Lebenslauf und fügen Sie Ihren KI-Schlüssel ein. JobPilot zeigt Ihnen, wo Sie einen bekommen.
+    </p>
+  </div>
+</section>
+
+<footer>
+  <div class="footer-brand">🚀 JobPilot</div>
+  <p>Jobs finden und für jeden einen Lebenslauf schreiben. Kostenlos und quelloffen.</p>
+  <div class="footer-links">
+    <a href="https://github.com/BKnmz/jobpilot">GitHub</a>
+    <a href="https://github.com/BKnmz/jobpilot/issues">Fehler melden (Englisch)</a>
+    <a href="https://ko-fi.com/consultbknmz">Kaffee spendieren</a>
+    <a href="https://aistudio.google.com/app/apikey">Kostenlosen Gemini-Schlüssel holen</a>
+    <a href="https://github.com/BKnmz/jobpilot/blob/main/README.md">Dokumentation (Englisch)</a>
+  </div>
+  <p style="margin-top: 16px; font-size: 0.8rem;">MIT-Lizenz · Erstellt mit Streamlit, Playwright & Google Gemini</p>
+</footer>
+
+</body>
+</html>

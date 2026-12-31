@@ -9,7 +9,7 @@ All notable changes to JobPilot. The format follows [Keep a Changelog](https://k
 - **Find jobs**: one button opens the job sites, reads the best 15 new jobs and scores them while others are still being read. "Stop" keeps finished work, "Read more" reads the next ones. When a site asks for a login or a security check, the page says so and "Continue" goes on afterwards.
 - **Works in the browser you have open** (Edge or Chrome 144 and newer), with the logins you already have. You allow it once on `edge://inspect/#remote-debugging`, and the browser asks for permission at each search. JobPilot opens tabs of its own, closes them at the end and leaves your other tabs alone. A separate window is still possible under Settings.
 - **Searches without links**: made from your job titles and the place, for the past week. LinkedIn everywhere, StepStone in Germany, InfoJobs in Spain, Kariyer.net for cities in Turkey. Own search links, Indeed included, go under Settings.
-- **App in English, German, Turkish and Spanish.**
+- **App and website in English, German, Turkish and Spanish.** "How to" opens the guide in the language of the app.
 - **CV upload** (.docx, .pdf, .md, .txt). Contact details come from the CV, and the AI suggests job titles from it. A new CV brings its own details and titles; what you typed yourself stays, unless the CV is another person's.
 - **Score again**: after a CV change, JobPilot marks the scores that belong to the old CV and scores these jobs again on request.
 - **My applications**: statuses applied, interview, offer, declined and withdrawn with dates and notes, editable in a table; follow-up reminders (7 days by default); Excel export; statistics.
