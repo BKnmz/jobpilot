@@ -20,6 +20,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 MAX_NEW_JOBS = 40            # new jobs per run
 MAX_RESULT_PAGES = 3         # result pages per tab
 PAGE_SIZE = 25               # LinkedIn shows 25 results per page (start=25, 50, ...)
+MAX_SAVED_PAGES = 20         # pages of the saved jobs (10 jobs each)
 MAX_FAILURES_IN_ROW = 3
 PAUSE_RANGE = (2.0, 5.0)     # seconds between cards and pages
 
@@ -60,7 +61,13 @@ LEGACY_CARD_SELECTORS = [
     "div.job-card-container",
     "[data-job-id]",
 ]
-CARD_SELECTORS = [NEW_CARD_SELECTOR] + LEGACY_CARD_SELECTORS
+
+# The user's saved jobs, /jobs-tracker/?stage=saved (checked 2027-01-02): 10 jobs per page, paged with
+# buttons, the address stays the same. The id of the menu button is the only mark all rows share.
+SAVED_ROW_SELECTOR = '[componentkey^="opportunityTrackerOverflowMenuButton_card_"]'
+SAVED_NEXT_SELECTOR = 'button[data-testid="pagination-controls-next-button-visible"]'
+
+CARD_SELECTORS = [NEW_CARD_SELECTOR] + LEGACY_CARD_SELECTORS + [SAVED_ROW_SELECTOR]
 
 # Old-layout detail pane / job page
 LEGACY_TITLE_SELECTORS = [
@@ -172,6 +179,20 @@ JS_CARD_SUMMARIES = r"""(prefix) => [...document.querySelectorAll(
         })),
     })),
 })).filter(c => /^\d+$/.test(c.id))"""
+
+# The jobs on the open page of the saved list. A row links to its job twice: the card itself, which
+# holds <p> lines (title, "company · location", age), and the Apply button, which has none.
+JS_SAVED_JOBS = r"""() => {
+    const jobs = new Map();
+    for (const a of document.querySelectorAll('a[href*="/jobs/view/"]')) {
+        const id = (a.getAttribute('href').match(/\/jobs\/view\/(\d+)/) || [])[1];
+        const lines = [...a.querySelectorAll('p')].map(p => p.innerText.trim()).filter(Boolean);
+        if (!id || jobs.has(id) || lines.length < 2) continue;
+        const shown = [...a.querySelectorAll('span[aria-hidden="true"]')].map(s => s.innerText.trim()).find(Boolean);
+        jobs.set(id, {id, title: shown || a.innerText.trim().split('\n')[0], lines});
+    }
+    return [...jobs.values()];
+}"""
 
 # Short text from the top of the page, for block detection.
 JS_TEXT_SNIPPET = "() => (document.body ? document.body.innerText : '').slice(0, 1500)"
@@ -325,6 +346,23 @@ def read_cards(page) -> list[dict]:
     return [parse_card(raw) for raw in page.evaluate(JS_CARD_SUMMARIES, CARD_ID_PREFIX)]
 
 
+def parse_saved_job(raw: dict) -> dict:
+    """Make a row of the saved list (JS_SAVED_JOBS) into the same dict as parse_card."""
+    title = re.sub(r"\s*\(Verified job\)\s*$", "", raw["title"]).strip()
+    lines = [" ".join(line.split()) for line in raw["lines"]]
+    place = next((line for line in lines if " · " in line and not line.startswith(title)), "")
+    company, _, location = place.rpartition(" · ")
+    # "3d ago", "2w ago", "1mo ago"; here "m" means minutes
+    age_text = lines[-1] if re.search(r"\d", lines[-1]) and lines[-1] not in (place, title) else ""
+    return {"job_id": raw["id"], "title": title, "company": company, "location": location, "age_text": age_text,
+            "posted_days": base.parse_age_days(re.sub(r"(\d+)\s*m\b", r"\1 min", age_text)), "flags": []}
+
+
+def read_saved_jobs(page) -> list[dict]:
+    """The jobs on the open page of the saved list."""
+    return [parse_saved_job(raw) for raw in page.evaluate(JS_SAVED_JOBS)]
+
+
 PAST_WEEK_PARAM = ("f_TPR", "r604800")
 
 
@@ -341,11 +379,18 @@ def with_past_week(url: str, on: bool) -> str:
     return urlunsplit(parts._replace(query=urlencode(query)))
 
 
+def is_saved_list_url(url: str) -> bool:
+    """The user's saved jobs. The other tabs of the job tracker (applied, archived ...) are not read."""
+    parts = urlsplit(url)
+    return (("." + (parts.hostname or "")).endswith(".linkedin.com") and parts.path.rstrip("/") == "/jobs-tracker"
+            and ("stage", "saved") in parse_qsl(parts.query))
+
+
 def is_search_tab_url(url: str) -> bool:
-    """A LinkedIn job search page (not a single job or a collection)."""
-    return ("linkedin.com/jobs/" in url
-            and "/view/" not in url
-            and "/collections/" not in url)
+    """A LinkedIn job search page or the saved jobs (not a single job or a collection)."""
+    return is_saved_list_url(url) or ("linkedin.com/jobs/" in url
+                                      and "/view/" not in url
+                                      and "/collections/" not in url)
 
 
 def is_new_layout_url(url: str) -> bool:
@@ -556,7 +601,8 @@ class LinkedInPortal(base.Portal):
     side_pane = True
     flow = "linkedin"
     has_past_week = True
-    examples = (("Any country", "https://www.linkedin.com/jobs/search-results/?keywords=project%20manager&location=Berlin"),)
+    examples = (("Any country", "https://www.linkedin.com/jobs/search-results/?keywords=project%20manager&location=Berlin"),
+                ("Your saved jobs", "https://www.linkedin.com/jobs-tracker/?stage=saved"))
     block_signals = base.BlockSignals(
         url=tuple(_BLOCK_URL_MARKERS), title=tuple(_BLOCK_TITLE_MARKERS), text=tuple(_BLOCK_TEXT_MARKERS),
         statuses=(429, 999))
@@ -586,8 +632,8 @@ class LinkedInPortal(base.Portal):
     def is_past_week(self, url: str) -> bool:
         return is_past_week(url)
 
-    def with_past_week(self, url: str, on: bool) -> str:
-        return with_past_week(url, on)
+    def with_past_week(self, url: str, on: bool) -> str | None:
+        return None if is_saved_list_url(url) else with_past_week(url, on)
 
     def list_cards(self, page) -> list[dict]:
         cards = []

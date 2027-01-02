@@ -554,7 +554,8 @@ def scrape_open_tabs(opts: "ScrapeOptions | None" = None) -> tuple[int, int]:
         # Read every tab's URL once and pick tabs by URL; tab order does not matter
         tabs = [(p, p.url) for p in _pages(browser)]
         print(f"Found {len(tabs)} open tab(s).")
-        tabs.sort(key=lambda t: _on_later_page(t[1]))      # of two tabs of a search, the first page wins
+        # The jobs the user saved come first; of two tabs of a search, the first page wins
+        tabs.sort(key=lambda t: (not li.is_saved_list_url(t[1]), _on_later_page(t[1])))
 
         seen_searches: set[str] = set()
         blocked = opts.blocked
@@ -845,6 +846,8 @@ def _read_details(page, guard, search_url, jobs, page_start=None) -> int:
         [li.get_start(search_url) + n * li.PAGE_SIZE for n in range(li.MAX_RESULT_PAGES)]
     here = li.get_start(page.url)
     starts.sort(key=lambda x: (x != here, x))             # the page that is open first: no extra load
+    if li.is_saved_list_url(search_url):                  # its rows open the job page: nothing to click in place
+        starts = []
 
     for start in starts:
         if not pending:
@@ -923,6 +926,57 @@ def _read_details(page, guard, search_url, jobs, page_start=None) -> int:
         except Exception:
             pass
     return read
+
+
+def _saved_list_pass(page, guard) -> list[dict]:
+    """The jobs on every page of the saved list. Only its "Next" button is clicked."""
+    jobs: dict[str, dict] = {}
+    for n in range(li.MAX_SAVED_PAGES):
+        _check_stop()
+        print(f"Listing page {n + 1}/{n + 1}", flush=True)
+        fresh: list[dict] = []
+        deadline = time.time() + CARD_WAIT_SECONDS
+        while not fresh and time.time() < deadline:       # the rows are drawn late, also after "Next"
+            time.sleep(0.5)
+            fresh = [c for c in _retry_once(page, lambda: li.read_saved_jobs(page)) if c["job_id"] not in jobs]
+        if fresh:                                         # the page may still be filling up
+            time.sleep(1.0)
+            fresh = [c for c in li.read_saved_jobs(page) if c["job_id"] not in jobs]
+        guard.check()
+        jobs.update((c["job_id"], c) for c in fresh)
+        print(f"  Page {n + 1}: {len(fresh)} saved jobs", flush=True)
+        button = page.locator(li.SAVED_NEXT_SELECTOR).first
+        if not fresh or not button.count() or not button.is_visible() or not button.is_enabled():
+            break
+        time.sleep(li.pause())
+        _check_stop()
+        button.click(timeout=5_000)
+    return list(jobs.values())
+
+
+def _scrape_saved_list(page, guard, search_url, role_profile, language, search_id=None,
+                       opts=None) -> tuple[int, int, int]:
+    """The user's saved jobs: list all pages, then read as many as a run may read, not only opts.top_n,
+    because the user chose these jobs already. Jobs an earlier run listed but did not read are included.
+    Returns (read, already known, jobs seen)."""
+    opts = opts or ScrapeOptions()
+    print("  Your saved jobs")
+    jobs = _saved_list_pass(page, guard)
+    new = [c for c in jobs if db.insert_listed_job(c["title"], c["company"], c["location"], li.view_url(c["job_id"]),
+                                                   role_profile=role_profile, language=language, search_id=search_id,
+                                                   posted_days=c["posted_days"], card_flags=c["flags"])]
+    STATS["listed"] += len(new)
+    for job_id, rank in prerank.rank_cards(new, db.get_role_profiles()).items():
+        db.set_prerank(li.view_url(job_id), rank)
+    urls = {li.view_url(c["job_id"]) for c in jobs}
+    budget = li.MAX_NEW_JOBS - STATS["attempts"] if opts.top_n else 0
+    unread = [j for j in db.get_unread_listed() if j["source_url"] in urls][:max(0, budget)]
+    added = 0
+    if unread:
+        print(f"  Reading {len(unread)} of {len(jobs)} saved jobs.", flush=True)
+        added = _read_details(page, guard, search_url,
+                              [(li.job_id_from_url(j["source_url"]), j["source_url"]) for j in unread])
+    return added, len(jobs) - len(new), len(jobs)
 
 
 def _scrape_new_layout(page, guard, search_url, role_profile, language, search_id=None,
@@ -1119,11 +1173,15 @@ def _scrape_linkedin_tab(page, role_profile=None, language=None, search_id=None,
         guard.check()
         search_url = page.url
 
-        new_cards = _retry_once(page, lambda: page.locator(li.NEW_CARD_SELECTOR).count())
+        saved = li.is_saved_list_url(search_url)
+        new_cards = 0 if saved else _retry_once(page, lambda: page.locator(li.NEW_CARD_SELECTOR).count())
         is_new = (new_cards > 0 or li.is_new_layout_url(search_url)
                   or _retry_once(page, lambda: page.locator(li.LIST_SELECTOR).count()) > 0)
 
-        if is_new:
+        if saved:
+            added, skipped, found = _scrape_saved_list(page, guard, search_url, role_profile, language,
+                                                       search_id, opts)
+        elif is_new:
             added, skipped, found = _scrape_new_layout(page, guard, search_url, role_profile, language,
                                                        search_id, opts)
             _restore_page(page, search_url, li.pause())

@@ -7,7 +7,7 @@ from ..common import flash, forget, kept, md_escape, profile_labels, show_flash
 
 WEEK_LABEL = later("Only jobs posted in the past week")
 # Countries of the example links that are not already among the country names of the app.
-_EXAMPLE_COUNTRIES = (later("Any country"), later("USA"), later("UK"))
+_EXAMPLE_COUNTRIES = (later("Any country"), later("USA"), later("UK"), later("Your saved jobs"))
 
 
 def _site_names() -> str:
@@ -70,7 +70,7 @@ def _search_block(search: dict, labels: dict[int, str]) -> None:
             db.toggle_search(sid)
             st.rerun()
         # Not for generated searches: they are rebuilt with "past week", so the choice would be lost.
-        if known and known.has_past_week and not search["auto"]:
+        if known and not search["auto"] and known.with_past_week(url, True):
             week_key = f"week_{sid}"
             week = st.toggle(t(WEEK_LABEL), value=known.is_past_week(url), key=week_key,
                              help=t("Leaves out older job ads."))
@@ -132,7 +132,7 @@ def _add_form(labels: dict[int, str]) -> None:
                      help=t("A name to recognise this search. Left empty: site and job title."))
         site = portals.for_url(url)
         week = False
-        if site is None or site.has_past_week:
+        if site is None or site.with_past_week(url, True):
             week = kept(st.toggle, t(WEEK_LABEL), field["week"], value=False, help=t("Leaves out older job ads."))
         if st.button(t("Add search"), key=f"add_search_btn_{n}", width="stretch", icon=":material/add:",
                      help=t("Saves this link. It is used the next time you click Find jobs.")):
@@ -144,7 +144,7 @@ def _add_form(labels: dict[int, str]) -> None:
                 st.error(t("This is not a search results page JobPilot can read. Search on one of these sites "
                            "and copy the address of the results: {sites}.", sites=_site_names()))
             else:
-                if week and site.has_past_week:
+                if week and site.with_past_week(url, True):
                     url = site.with_past_week(url, True)
                 if any(s["search_url"] == url for s in db.get_all_searches()):
                     st.error(t("This link is already in your list."))

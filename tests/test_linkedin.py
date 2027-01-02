@@ -211,3 +211,29 @@ def test_past_week_filter_is_set_and_removed_and_keeps_other_params():
     assert li.with_past_week(on, False) == url
     assert li.with_past_week(url + "&f_TPR=r86400", True).count("f_TPR") == 1    # another period is replaced
     assert li.with_past_week(url + "&f_TPR=r86400", True).endswith("f_TPR=r604800")
+
+
+SAVED = "https://www.linkedin.com/jobs-tracker/?stage=saved"
+
+
+def test_saved_list_is_a_search_page_but_the_other_tracker_tabs_are_not():
+    assert li.is_saved_list_url(SAVED) and li.is_search_tab_url(SAVED) and li.PORTAL.is_search_page(SAVED)
+    for url in ("https://www.linkedin.com/jobs-tracker/?stage=applied", "https://www.linkedin.com/jobs-tracker/",
+                "https://notlinkedin.com/jobs-tracker/?stage=saved", "https://www.linkedin.com/jobs/search/?stage=saved"):
+        assert not li.is_saved_list_url(url), url
+    assert li.PORTAL.with_past_week(SAVED, True) is None                         # no such filter there
+
+
+@pytest.mark.parametrize("title, lines, expected", [
+    ("Test Analyst (m/w/d)", ["Test Analyst (m/w/d)", "Example GmbH · Berlin (Hybrid)", "Posted 3d ago"],
+     ("Test Analyst (m/w/d)", "Example GmbH", "Berlin (Hybrid)", 3)),
+    ("Planner (Verified job)", ["Planner (Verified job)\nPlanner", "A · B AG · Ulm (Remote)", "Reposted 2w ago"],
+     ("Planner", "A · B AG", "Ulm (Remote)", 14)),
+    ("Planner", ["Planner", "Demo AG · Ulm", "Posted 1mo ago"], ("Planner", "Demo AG", "Ulm", 30)),
+    ("Planner", ["Planner", "Demo AG · Ulm", "Posted 25m ago"], ("Planner", "Demo AG", "Ulm", 0)),
+    ("Planner", ["Planner", "Demo AG · Ulm"], ("Planner", "Demo AG", "Ulm", None)),
+])
+def test_parse_saved_job(title, lines, expected):
+    job = li.parse_saved_job({"id": "1", "title": title, "lines": lines})
+    assert (job["title"], job["company"], job["location"], job["posted_days"]) == expected
+    assert set(job) == set(li.parse_card({}))                                    # the same dict as a search card
