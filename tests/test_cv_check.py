@@ -105,3 +105,8 @@ def test_the_page_shows_the_report_as_plain_text(profiles):
     assert not app.exception and len(app.caption) == 2
     assert app.caption[0].value.startswith("Taken out") and "WMS" in app.caption[0].value
     assert "[x](http" not in app.caption[0].value and "15%" in app.caption[1].value
+
+
+def test_a_headline_is_not_cut_inside_brackets():
+    text = cv("SQL, Regression analysis").replace("Berlin\nPlanner", "Berlin\nCertified planner (CAPM, PSM I) for depots")
+    assert cv_check.check(text, SOURCE, AD, [], "en")[1] == {"check": ["Certified planner (CAPM, PSM I) for depots"]}

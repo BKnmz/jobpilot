@@ -82,7 +82,7 @@ def _claims(lines: list[str]) -> tuple[list[str], str]:
         if line.startswith("## "):
             break
         summary.append(line)
-    return [x.strip() for x in re.split(r"[|&,]", headline) if x.strip()], " ".join([headline, *summary])
+    return [x.strip() for x in re.split(r"[|&,](?![^(]*\))", headline) if x.strip()], " ".join([headline, *summary])
 
 
 def _skill_lines(lines: list[str]) -> list[int]:
