@@ -154,6 +154,22 @@ def cv_controls(job: dict, state: dict, prefix: str) -> None:
                   help=t("The AI writes a CV for this job, based on your own CV."))
 
 
+def cv_report(job: dict) -> None:
+    """What JobPilot corrected in the CV it wrote, and what the user should look at."""
+    if not job["cv_path"]:
+        return
+    found = {kind: md_escape(", ".join(map(str, items))) for kind, items in db.cv_report_of(job).items()}
+    if items := found.get("removed"):
+        st.caption(t("Taken out, because your CV does not name it: {items}. If it is true, add it to your CV and create "
+                     "this CV again.", items=items))
+    if items := found.get("restored"):
+        st.caption(t("Put back from your CV, because the ad asks for it: {items}.", items=items))
+    if items := found.get("check"):
+        st.caption(t("Please check: your own CV does not say this: {items}.", items=items))
+    if items := found.get("figures"):
+        st.caption(t("Figures from your CV that are missing here: {items}.", items=items))
+
+
 def failure(state: dict) -> None:
     if state.get("state") == "failed":
         st.error(t("Your CV could not be written.") + " " + md_escape(state.get("reason")))
@@ -183,6 +199,7 @@ def _card(job: dict, running: bool, new_after: str, cv: str) -> None:
             _actions(job, state)
         if state.get("state") == "ready":
             st.caption(t(CHECK_NOTE))
+            cv_report(job)
 
 
 def _row(job: dict, new_after: str, cv: str) -> None:
@@ -197,6 +214,7 @@ def _row(job: dict, new_after: str, cv: str) -> None:
         _actions(job, state)
     if state.get("state") == "ready":
         st.caption(t(CHECK_NOTE))
+        cv_report(job)
 
 
 # --- the list ------------------------------------------------------------------------

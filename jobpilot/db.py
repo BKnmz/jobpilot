@@ -134,6 +134,7 @@ def init_db():
         _add_column(conn, "jobs", "prerank", "REAL")          # zero-cost rank used to pick what to read
         _add_column(conn, "jobs", "follow_up_on", "TEXT")     # ISO date: when to follow up
         _add_column(conn, "jobs", "read_failures", "INTEGER") # failed tries to read the description
+        _add_column(conn, "jobs", "cv_report", "TEXT")        # JSON: what cv_check found in the tailored CV
         no_cv_noted = _add_column(conn, "jobs", "scored_cv", "TEXT")   # cv_hash of the CV behind the score
         _add_column(conn, "searches", "last_opened_at", "TEXT")
         _add_column(conn, "searches", "auto", "INTEGER DEFAULT 0")   # see sync_auto_searches
@@ -509,9 +510,19 @@ def funnel_counts() -> dict:
         }
 
 
-def update_cv_path(job_id, cv_path):
+def update_cv_path(job_id, cv_path, report: dict | None = None):
+    """Store the CV of a job. report: what cv_check.check found in it."""
     with _connect() as conn:
-        conn.execute("UPDATE jobs SET cv_path=? WHERE id=?", (cv_path, job_id))
+        conn.execute("UPDATE jobs SET cv_path=?, cv_report=? WHERE id=?",
+                     (cv_path, json.dumps(report, ensure_ascii=False) if report else None, job_id))
+
+
+def cv_report_of(job: dict) -> dict:
+    try:
+        report = json.loads(job.get("cv_report") or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return report if isinstance(report, dict) else {}
 
 
 def delete_all_jobs() -> int:

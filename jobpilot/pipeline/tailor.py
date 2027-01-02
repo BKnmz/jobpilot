@@ -10,7 +10,7 @@ import os
 import re
 import sys
 
-from .. import db, generator, languages, llm, paths
+from .. import cv_check, db, generator, languages, llm, paths
 
 
 def _safe_filename(text: str) -> str:
@@ -36,8 +36,12 @@ def tailor_job(job_id: int, lang: str | None = None) -> str:
 
     print(f"Tailoring CV for: {job['title']} at {job['company']} "
           f"({role['name'] if role else 'no role profile'}, {lang}) ...")
-    cv_text = llm.tailor_cv(job, source_cv, db.cert_lines(job.get("role_profile")),
-                            db.get_profile(), role, lang)
+    certs = db.cert_lines(job.get("role_profile"))
+    cv_text = llm.tailor_cv(job, source_cv, certs, db.get_profile(), role, lang)
+    known = "\n".join([llm.strip_guide(source_cv), (role or {}).get("headline") or ""])
+    cv_text, report = cv_check.check(cv_text, known, job.get("jd_text") or "", certs, lang)
+    for kind, items in report.items():
+        print(f"  Check, {kind}: {', '.join(items)}")
 
     paths.CV_OUT_DIR.mkdir(parents=True, exist_ok=True)
     base = f"{_safe_filename(job['company'])}_{_safe_filename(job['title'])}_{lang}_{job_id}_tailored"
@@ -46,7 +50,7 @@ def tailor_job(job_id: int, lang: str | None = None) -> str:
     docx_path = generator.render(str(md_path))
 
     rel = paths.relative(docx_path)
-    db.update_cv_path(job_id, rel)
+    db.update_cv_path(job_id, rel, report)
     print(f"Saved to {rel}")
     return rel
 

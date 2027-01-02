@@ -242,3 +242,25 @@ def test_addon_url_paths_are_unique_and_never_collide_with_core_pages():
     assert paths_ == ["addon-cover-letters-2", "addon-cover-letters-3", "addon-notes", "addon-page",
                       "addon-cover-letters-4"]
     assert len(set(paths_)) == len(paths_) and not set(paths_) & core
+
+
+def test_link_addresses_are_read_with_their_label():
+    from docx.opc.constants import RELATIONSHIP_TYPE as RT
+    from docx.oxml import parse_xml
+    from docx.oxml.ns import nsdecls, qn
+
+    doc = Document()
+    doc.add_paragraph("Alex Demo")
+    para = doc.add_paragraph("Berlin | alex@example.com | ")
+    for label, url in (("LinkedIn", "https://www.linkedin.com/in/alexdemo/"), ("Website", "https://alex.example/"),
+                       ("alex.example/work", "https://alex.example/work"), ("Mail", "mailto:alex@example.com")):
+        link = parse_xml(f'<w:hyperlink {nsdecls("w", "r")}><w:r><w:t xml:space="preserve">{label}</w:t></w:r></w:hyperlink>')
+        link.set(qn("r:id"), doc.part.relate_to(url, RT.HYPERLINK, is_external=True))
+        para._p.append(link)
+        para.add_run(" | ")
+    buf = io.BytesIO()
+    doc.save(buf)
+    text = cv_import.extract_text("cv.docx", buf.getvalue())
+    assert ("LinkedIn (https://www.linkedin.com/in/alexdemo/) | Website (https://alex.example/) | alex.example/work | Mail") in text
+    found = cv_import.guess_contact(text)
+    assert found["linkedin_url"] == "https://www.linkedin.com/in/alexdemo" and found["website"] == "https://alex.example"

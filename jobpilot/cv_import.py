@@ -16,12 +16,23 @@ class CVImportError(ValueError):
     """The uploaded file could not be turned into CV text."""
 
 
+def _with_link(text: str, label: str, url: str) -> str:
+    """Write the address of a link after its label: 'LinkedIn' -> 'LinkedIn (https://...)'."""
+    label, url = (label or "").strip(), url or ""
+    shown = re.sub(r"^https?://(www\.)?", "", url).rstrip("/")
+    if not url.lower().startswith(("http://", "https://")) or not label or shown.lower() in label.lower():
+        return text
+    return text.replace(label, f"{label} ({url})", 1)
+
+
 def _from_docx(data: bytes) -> str:
     from docx import Document
 
     lines = []
     for para in Document(io.BytesIO(data)).paragraphs:
         text = para.text.strip()
+        for link in para.hyperlinks:
+            text = _with_link(text, link.text, link.url)
         if not text:
             lines.append("")
         elif (para.style.name or "").lower().startswith("heading"):
@@ -35,7 +46,16 @@ def _from_pdf(data: bytes) -> str:
     import pdfplumber
 
     with pdfplumber.open(io.BytesIO(data)) as pdf:
-        return "\n\n".join((page.extract_text() or "").strip() for page in pdf.pages)
+        pages = []
+        for page in pdf.pages:
+            text = (page.extract_text() or "").strip()
+            for link in page.hyperlinks:
+                label = "".join(c["text"] for c in page.chars
+                                if link["x0"] <= (c["x0"] + c["x1"]) / 2 <= link["x1"]
+                                and link["top"] <= (c["top"] + c["bottom"]) / 2 <= link["bottom"])
+                text = _with_link(text, label, link.get("uri"))
+            pages.append(text)
+        return "\n\n".join(pages)
 
 
 def extract_text(filename: str, data: bytes) -> str:
@@ -90,6 +110,7 @@ def save_master_cv(text: str) -> None:
 
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _LINKEDIN = re.compile(r"(?:https?://)?(?:[a-z]{2,3}\.)?linkedin\.com/in/[^\s|,;)\]>]+", re.IGNORECASE)
+_WEBSITE = re.compile(r"https?://(?!(?:[a-z]{2,3}\.)?linkedin\.com)[^\s|,;)\]>]+", re.IGNORECASE)
 _PHONE = re.compile(r"(?<![\w.])(?<!\d[-/])(?:\+|00|\(?0)[\d \t()./-]{6,20}\d")
 # "612 345 678": without + or 0 a number counts only near the top of the CV
 _PLAIN_PHONE = re.compile(r"(?<![\w.])\(?[1-9][\d \t()./-]{7,20}\d")
@@ -118,8 +139,8 @@ def _guess_phone(lines: list[str]) -> str:
 
 
 def guess_contact(text: str) -> dict:
-    """The contact details a CV states plainly: full_name, location, email, phone, linkedin_url (found
-    ones only)."""
+    """The contact details a CV states plainly: full_name, location, email, phone, linkedin_url, website
+    (found ones only)."""
     lines = [ln.strip().lstrip("#").strip(" *_\t") for ln in (text or "").splitlines()]
     lines = [ln for ln in lines if ln]
     found = {}
@@ -127,6 +148,8 @@ def guess_contact(text: str) -> dict:
         found["email"] = match.group().rstrip(".")
     if match := _LINKEDIN.search(text or ""):
         found["linkedin_url"] = match.group().rstrip("./")
+    if match := _WEBSITE.search("\n".join(lines[:8])):        # further down it may be any link
+        found["website"] = match.group().rstrip("./")
     contact = next((ln for ln in lines[:8] if "|" in ln and _EMAIL.search(ln)), "")
     place = contact.split("|")[0].split("(")[0].strip()        # "Madrid, Spain (EU Work Authorization)"
     if _PLACE.match(place):

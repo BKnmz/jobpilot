@@ -880,7 +880,7 @@ def strip_guide(cv_text: str) -> str:
 # ---------------------------------------------------------------------------
 
 _CV_LIMIT = 12000
-_JD_LIMIT = 8000
+_JD_LIMIT = 14000             # long ads name the requirements after 8000 characters; fits OLLAMA_CONTEXT
 
 
 _NOTHING = {"", "-", "n/a", "none", "nothing", "keine", "nichts", "ninguno", "ninguna", "nada", "yok"}
@@ -1074,12 +1074,17 @@ ROLE FOCUS:
 
 RULES:
 - Return ONLY the CV in markdown: no preamble, no explanation, no code fences
-- Summary: rewrite completely (max 3 sentences), using the job's key terms where they are true
+- Summary: rewrite completely (max 3 sentences), using the job's key terms where they are true. Keep the years
+  of experience and the strongest figure of the source summary
+- Headline and summary: claim no activity, level or role that the source CV does not state, even when the job
+  asks for it. Not "expert" or "specialist", and not "testing" something the candidate only built
 - Experience: within each job, put the bullets most relevant to this posting first
+- Reword a bullet when the posting has its own term for the same thing. Keep its numbers, names and standards,
+  and the part the candidate played: "coordinated" does not become "led", "operated" or "managed"
 - Never add bullets, and never drop a job entry: include ALL experience from the source CV
 - Skills: order groups by relevance to the job, keep every item within each group
 - Never drop a section of the source CV, and never write the same fact twice
-- Keep bullets to one line each
+- Keep bullets to one line, or two when the facts need it: customer names and amounts stay
 {_wording_rules(lang)}
 
 {_cv_format(lang, name_line, contact_line, headline)}"""

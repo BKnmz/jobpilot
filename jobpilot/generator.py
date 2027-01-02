@@ -10,11 +10,12 @@ Output:
 
 Look (matches the reference template): Calibri on A4 with 0.5" margins. Name 18 pt bold centred,
 contact line 9 pt centred, headline 10 pt centred with a rule below, section headings 10 pt
-UPPERCASE with a rule below, body 9 pt, real Word bullets.
+UPPERCASE with a rule below, body 9 to 10 pt (see _body_size), real Word bullets.
 
 Requires: pip install python-docx
 """
 
+import math
 import sys
 import os
 import re
@@ -61,7 +62,7 @@ def text_width_cm(doc) -> float:
     return (section.page_width - section.left_margin - section.right_margin) / 360000
 
 
-def _setup_document(margins_cm: tuple | None = None) -> Document:
+def _setup_document(margins_cm: tuple | None = None, body_pt: float = BODY_PT) -> Document:
     """New A4 document with JobPilot's styles.
 
     margins_cm = (top, bottom, left, right); the default is the CV's 0.5 inch on every side."""
@@ -81,7 +82,7 @@ def _setup_document(margins_cm: tuple | None = None) -> Document:
             section.right_margin  = Cm(right)
 
     normal = doc.styles["Normal"]
-    _style_font(normal, BODY_PT)
+    _style_font(normal, body_pt)
     normal.paragraph_format.space_before = Pt(0)
     normal.paragraph_format.space_after  = Pt(2)
 
@@ -101,7 +102,7 @@ def _setup_document(margins_cm: tuple | None = None) -> Document:
 
     # List Bullet: real Word bullets (the style carries the numbering)
     bullet = doc.styles["List Bullet"]
-    _style_font(bullet, BODY_PT)
+    _style_font(bullet, body_pt)
     bullet.paragraph_format.space_before = Pt(0)
     bullet.paragraph_format.space_after  = Pt(1)
 
@@ -170,11 +171,11 @@ def _add_hyperlink_run(paragraph, text, url, font_size=Pt(CONTACT_PT), color=Non
     paragraph._p.append(hyperlink)
 
 
-def _plain_run(paragraph, text, font_size=Pt(BODY_PT), color=None, bold=False, italic=False):
-    """Append a plain (non-hyperlinked) Calibri run to a paragraph."""
+def _plain_run(paragraph, text, font_size=None, color=None, bold=False, italic=False):
+    """Append a plain (non-hyperlinked) Calibri run to a paragraph, in the size of its style by default."""
     run = paragraph.add_run(text)
     run.font.name = FONT
-    run.font.size = font_size
+    run.font.size = font_size or paragraph.style.font.size
     run.bold = bold
     run.italic = italic
     if color:
@@ -312,7 +313,7 @@ def _add_section_heading(doc, title):
 
 
 def _add_bullet(doc, text):
-    """A real Word bullet (List Bullet style) with Calibri 9 pt text."""
+    """A real Word bullet (List Bullet style)."""
     p = doc.add_paragraph(style="List Bullet")
     _plain_run(p, text)
     return p
@@ -403,6 +404,32 @@ def _add_simple_section(doc, lines):
 # Main render function
 # ---------------------------------------------------------------------------
 
+def _height_pt(data: dict, body_pt: float) -> float:
+    """Roughly how high the CV gets with this body size."""
+    width = (PAGE_W_CM / 2.54 - 2 * MARGIN_IN) * 72
+    height = 65.0                                                   # name, contact line, headline
+    for section in data["sections"]:
+        height += 25                                                # heading
+        for line in filter(str.strip, section["lines"]):
+            room = width - (18 if line.startswith("- ") else 0)
+            height += math.ceil(len(line) * body_pt * 0.45 / room) * body_pt * 1.22 + 2
+    return height
+
+
+def _body_size(data: dict) -> float:
+    """The largest body size that needs no more pages than the smallest one."""
+    page = (PAGE_H_CM / 2.54 - 2 * MARGIN_IN) * 72
+    pages = math.ceil(_height_pt(data, BODY_PT) / page)
+    return next((size for size in (10, 9.5) if _height_pt(data, size) <= pages * page * 0.95), BODY_PT)
+
+
+def _lists_jobs(lines: list[str]) -> bool:
+    """The section has entries written like jobs: 'Company | Place', then 'Position | 2014 - 2017'."""
+    filled = [line for line in lines if line.strip()]
+    return any("|" in a and not a.startswith("- ") and re.search(r"\|[^|]*\b(?:19|20)\d\d\b", b) and not b.startswith("- ")
+               for a, b in zip(filled, filled[1:]))
+
+
 def render(md_path: str) -> str:
     md_path = os.path.abspath(md_path)
     if not os.path.isfile(md_path):
@@ -412,7 +439,7 @@ def render(md_path: str) -> str:
         text = f.read()
 
     data = _parse(text)
-    doc  = _setup_document()
+    doc  = _setup_document(body_pt=_body_size(data))
 
     # --- Header ---
     if data["name"]:
@@ -452,7 +479,7 @@ def render(md_path: str) -> str:
 
         _add_section_heading(doc, title)
 
-        if title.lower() in experience_keys:
+        if title.lower() in experience_keys or _lists_jobs(lines):
             _add_experience_section(doc, lines)
         else:
             _add_simple_section(doc, lines)

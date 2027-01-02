@@ -11,6 +11,7 @@ All notable changes to JobPilot. The format follows [Keep a Changelog](https://k
 - **Searches without links**: made from your job titles and the place, for the past week. LinkedIn everywhere, StepStone in Germany, InfoJobs in Spain, Kariyer.net for cities in Turkey. Own search links, Indeed and your saved LinkedIn jobs included, go under Settings.
 - **App and website in English, German, Turkish and Spanish.** "How to" opens the guide in the language of the app.
 - **CV upload** (.docx, .pdf, .md, .txt). Contact details come from the CV, and the AI suggests job titles from it. A new CV brings its own details and titles; what you typed yourself stays, unless the CV is another person's.
+- **Check of every tailored CV**: skills that your own CV does not name are taken out again, and the page says which. It also names claims and figures you should look at.
 - **Score again**: after a CV change, JobPilot marks the scores that belong to the old CV and scores these jobs again on request.
 - **My applications**: statuses applied, interview, offer, declined and withdrawn with dates and notes, editable in a table; follow-up reminders (7 days by default); Excel export; statistics.
 - **Choose your AI**: OpenAI, Mistral, Groq, DeepSeek, OpenRouter, Ollama, LM Studio or any OpenAI-compatible server next to Gemini. "Test my AI key" checks the selected models. The page says where your CV is sent.
@@ -25,6 +26,7 @@ All notable changes to JobPilot. The format follows [Keep a Changelog](https://k
 ### Changed
 - Streamlit 1.67 and Playwright 1.65.2 or newer are required. After an update from source, run `pip install -r requirements.txt` again.
 - New JobPilot logo and colours. The app loads no fonts from Google any more.
+- Tailored CVs: long job ads are read up to 14,000 characters (was 8,000), so the requirements at the end count. The text is 10 pt when that needs no extra page. LinkedIn and website links of an uploaded CV are kept.
 - CV .docx look: Calibri, centred name, uppercase headings with a rule, right-aligned dates, real bullets, A4 with 0.5" margins.
 - The name of a CV file contains the number of the job, so two jobs with the same title at one company keep their own CVs. A downloaded CV is called `Your_Name_CV_Job_Company.docx`.
 - "Remove all" clears the weaker matches in one click. Only the last removal shows a line with "Undo"; after it comes the one before.

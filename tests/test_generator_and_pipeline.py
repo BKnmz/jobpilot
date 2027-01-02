@@ -111,10 +111,10 @@ def test_cv_section_headings_are_uppercase_with_rule(tmp_path):
 def test_cv_body_bullets_and_experience_entries(tmp_path):
     doc = _rendered(tmp_path)
     body = next(p for p in doc.paragraphs if p.text.startswith("Erfahrene"))
-    assert body.runs[0].font.size.pt == 9 and body.runs[0].font.name == "Calibri"
+    assert body.runs[0].font.size.pt == 10 and body.runs[0].font.name == "Calibri"
     bullets = [p for p in doc.paragraphs if p.style.name == "List Bullet"]
     assert [b.text for b in bullets] == ["Absatzprognose für drei Märkte verantwortet", "Bestände optimiert"]
-    assert all(b.runs[0].font.size.pt == 9 for b in bullets)
+    assert all(b.runs[0].font.size.pt == 10 for b in bullets)
     # the style carries real Word numbering, not a typed "- "
     styles = doc.styles.element
     bullet_style = doc.styles["List Bullet"].element
@@ -125,6 +125,26 @@ def test_cv_body_bullets_and_experience_entries(tmp_path):
     assert role.runs[0].italic and role.runs[0].text == "Demand Planner"
     assert role.text.endswith("Jan 2021 – heute")
     assert role.paragraph_format.tab_stops[0].alignment == WD_TAB_ALIGNMENT.RIGHT
+
+
+def test_body_is_larger_only_when_the_cv_gets_no_longer():
+    def data(lines):
+        return {"sections": [{"title": "Experience", "lines": ["- " + "word " * 20] * lines}]}
+    sizes = [generator._body_size(data(n)) for n in range(5, 130)]
+    assert sizes[0] == 10 and 9 in sizes
+    page = (generator.PAGE_H_CM / 2.54 - 2 * generator.MARGIN_IN) * 72
+    for n, size in zip(range(5, 130), sizes):
+        assert generator._height_pt(data(n), size) // page <= generator._height_pt(data(n), 9) // page
+
+
+def test_other_sections_with_jobs_look_like_the_experience(tmp_path):
+    md = tmp_path / "cv.md"
+    md.write_text(CV_DE.replace("## Sprachen", "## Weitere Erfahrung\n\nDemo AG | Ulm\nAssistenz | 2014 - 2017\n- Ablage\n\n"
+                                "## Ausbildung\n\nB.Sc. | Uni Ulm\nAbitur | Ulm\n\n## Sprachen"), encoding="utf-8")
+    paragraphs = Document(generator.render(str(md))).paragraphs
+    assert next(p for p in paragraphs if p.text == "Demo AG | Ulm").runs[0].bold
+    assert next(p for p in paragraphs if p.text == "Assistenz\t2014 - 2017").runs[0].italic
+    assert not next(p for p in paragraphs if p.text == "B.Sc. | Uni Ulm").runs[0].bold
 
 
 def test_languages_cover_three_locales():

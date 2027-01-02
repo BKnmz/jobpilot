@@ -54,6 +54,8 @@ def _ready_card(job: dict) -> None:
                 home_jobs.applied_button(job, "ready", f"app_applied_{jid}")
                 home_jobs.reject_button(job, "ready", f"app_no_{jid}")
             link(job["source_url"], t("View the ad"))
+        if not home_jobs.busy(state):
+            home_jobs.cv_report(job)
         for action in plugins.job_actions:
             action(job)
 
