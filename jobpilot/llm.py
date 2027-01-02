@@ -1014,8 +1014,26 @@ def _with_place_and_date(cv: str, contact: dict) -> str:
     return f"{cv}\n\n{city}, {languages.format_date('de', today.year, today.month)}"
 
 
+_LINK_LABEL = re.compile(r"(?:linkedin|web ?s[eia]|portfolio|homepage|sitio web|página web)[^@\d.]*", re.IGNORECASE)
+
+
+def _with_contact_links(cv: str, contact: dict) -> str:
+    """Put the saved LinkedIn and website addresses into the contact line. Models write only the words
+    "LinkedIn | Website" there, which link to nothing."""
+    lines = cv.splitlines()
+    at = next((i for i, ln in enumerate(lines[:6]) if "|" in ln and "@" in ln), None)
+    if at is None:
+        return cv
+    links = [x for x in ((contact.get(key) or "").strip() for key in ("linkedin_url", "website")) if x]
+    shown = [re.sub(r"^https?://(www\.)?", "", x).rstrip("/").casefold() for x in links]
+    parts = [p.strip() for p in lines[at].split("|")]
+    parts = [p for p in parts if not _LINK_LABEL.fullmatch(p) and ("@" in p or not any(x in p.casefold() for x in shown))]
+    lines[at] = " | ".join(parts + links)
+    return "\n".join(lines)
+
+
 def _finished(answer: str, contact: dict, lang: languages.Language) -> str:
-    cv = strip_fences(answer)
+    cv = _with_contact_links(strip_fences(answer), contact)
     return _with_place_and_date(cv, contact) if lang.code == "de" else cv
 
 

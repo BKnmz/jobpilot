@@ -207,12 +207,13 @@ def _render_contact_line(doc, contact_str):
                 _plain_run(p, prefix, font_size=size, color=gray)
             _add_hyperlink_run(p, part, f"mailto:{part}", font_size=size, color="0563C1")
 
-        # LinkedIn or other URL-like (contains .com, .de, .me etc. but no @)
-        elif re.search(r'\b(linkedin\.com|\.me|\.de|\.io|\.net|\.org)\b', part, re.IGNORECASE):
-            url = part if part.startswith("http") else f"https://{part}"
+        # LinkedIn or another address, also as "LinkedIn (https://...)". Shown without https://www.
+        elif match := re.search(r"https?://[^\s)]+|[\w.-]+\.(?:com|me|de|io|net|org)\b[^\s)]*", part, re.IGNORECASE):
+            address = match.group()
+            url = address if address.lower().startswith("http") else f"https://{address}"
             if prefix:
                 _plain_run(p, prefix, font_size=size, color=gray)
-            _add_hyperlink_run(p, part, url, font_size=size, color="0563C1")
+            _add_hyperlink_run(p, re.sub(r"^https?://(www\.)?", "", address).rstrip("/"), url, font_size=size, color="0563C1")
 
         # Plain text (city, phone)
         else:

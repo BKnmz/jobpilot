@@ -270,6 +270,30 @@ def test_no_closing_line_without_a_place_or_in_other_languages(fake_llm, answer,
     assert llm.tailor_cv({"title": "Planer"}, "Alex Demo", [], {}, None, lang) == answer
 
 
+@pytest.mark.parametrize("written", [
+    "Berlin, Deutschland | +49 30 1234567 | alex@alexdemo.com | LinkedIn | Website",                 # bare words
+    "Berlin, Deutschland | +49 30 1234567 | alex@alexdemo.com",                                      # left out
+    "Berlin, Deutschland | +49 30 1234567 | alex@alexdemo.com | LinkedIn (https://www.linkedin.com/in/alexdemo/) | "
+    "Webseite (https://alexdemo.com/)",
+    "Berlin, Deutschland | +49 30 1234567 | alex@alexdemo.com | https://www.linkedin.com/in/alexdemo | https://alexdemo.com",
+])
+def test_linkedin_and_website_are_links_whatever_the_ai_writes(fake_llm, tmp_path, written):
+    contact = {"location": "Berlin, Germany", "email": "alex@alexdemo.com", "phone": "+49 30 1234567",
+               "linkedin_url": "https://www.linkedin.com/in/alexdemo", "website": "https://alexdemo.com"}
+    fake_llm.answers.append(f"Alex Demo\n{written}\nPlaner\n\n## Sprachen\n\nDeutsch")
+    md = tmp_path / "cv.md"
+    md.write_text(llm.tailor_cv({"title": "Planer"}, "Alex Demo", [], contact, None, "de"), encoding="utf-8")
+    line = Document(generator.render(str(md))).paragraphs[1]
+    assert line.text == "Berlin, Deutschland  |  +49 30 1234567  |  alex@alexdemo.com  |  linkedin.com/in/alexdemo  |  alexdemo.com"
+    assert [link.url for link in line.hyperlinks] == ["mailto:alex@alexdemo.com", "https://www.linkedin.com/in/alexdemo",
+                                                      "https://alexdemo.com"]
+
+
+def test_link_words_without_an_address_are_left_out(fake_llm):
+    fake_llm.answers.append("Alex Demo\nBerlin | alex@example.com | LinkedIn | Webseite\nPlanner")
+    assert "\nBerlin | alex@example.com\nPlanner" in llm.tailor_cv({"title": "Planner"}, "Alex Demo", [], {}, None, "en")
+
+
 def test_cv_prompts_forbid_added_skills_and_left_over_english(fake_llm):
     fake_llm.answers += ["x"] * 3
     llm.tailor_cv({"title": "Planner"}, "Alex Demo", [], {}, None, "es")
